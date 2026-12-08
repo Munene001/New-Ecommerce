@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { verifyAdminAccess } from '@/lib/role/helper';
+import { verifyAdminAccess, AFFILIATE_SHOP_IDS_SQL, AFFILIATE_TENANT_IDS_SQL } from '@/lib/role/helper';
 import pool from '@/lib/db';
 import { RowDataPacket } from 'mysql2';
 
@@ -29,7 +29,7 @@ export async function GET(
   }
   const affiliate = affRows[0];
 
-  // 2. Tenants referred by this affiliate
+  // 2. Tenants referred by this affiliate, plus tenants of shops given in affiliate_shop_access
   const [tenants] = await pool.query<RowDataPacket[]>(
     `SELECT 
        t.tenant_id, t.business_name, t.business_slug, t.account_status, t.created_at,
@@ -38,13 +38,13 @@ export async function GET(
      FROM tenant t
      JOIN users u ON t.user_id = u.user_id
      LEFT JOIN shops s ON t.tenant_id = s.tenant_id
-     WHERE t.affiliate_id = ?
+     WHERE t.tenant_id IN (${AFFILIATE_TENANT_IDS_SQL})
      GROUP BY t.tenant_id
      ORDER BY t.created_at DESC`,
-    [id]
+    [id, id]
   );
 
-  // 3. Shops belonging to those tenants
+  // 3. Shops of referred tenants, plus shops given in affiliate_shop_access
   const [shops] = await pool.query<RowDataPacket[]>(
     `SELECT 
        s.shop_id, s.shop_name, s.shop_slug, s.shop_type, s.created_at,
@@ -53,9 +53,9 @@ export async function GET(
      FROM shops s
      JOIN tenant t ON s.tenant_id = t.tenant_id
      LEFT JOIN (SELECT shop_id, COUNT(*) as product_count FROM products GROUP BY shop_id) p ON s.shop_id = p.shop_id
-     WHERE t.affiliate_id = ?
+     WHERE s.shop_id IN (${AFFILIATE_SHOP_IDS_SQL})
      ORDER BY s.created_at DESC`,
-    [id]
+    [id, id]
   );
 
   return NextResponse.json({
