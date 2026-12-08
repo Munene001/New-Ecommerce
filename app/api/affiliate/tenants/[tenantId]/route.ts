@@ -1,6 +1,6 @@
 // app/api/affiliate/tenants/[tenantId]/route.ts
 import { NextRequest, NextResponse } from 'next/server';
-import { verifyAffiliateAccess } from '@/lib/role/helper';
+import { verifyAffiliateAccess, AFFILIATE_TENANT_IDS_SQL } from '@/lib/role/helper';
 import pool from '@/lib/db';
 import { RowDataPacket, ResultSetHeader } from 'mysql2';
 
@@ -43,8 +43,8 @@ export async function GET(
           u.phone as owner_phone
          FROM tenant t
          JOIN users u ON t.user_id = u.user_id
-         WHERE t.tenant_id = ? AND t.affiliate_id = ?`,
-        [tenantId, affiliateId]
+         WHERE t.tenant_id = ? AND t.tenant_id IN (${AFFILIATE_TENANT_IDS_SQL})`,
+        [tenantId, affiliateId, affiliateId]
       );
     }
 
@@ -88,8 +88,8 @@ export async function PUT(
     // ✅ FIX: Only check ownership if NOT super_admin
     if (role !== 'super_admin') {
       const [checkRows] = await pool.query<RowDataPacket[]>(
-        `SELECT 1 FROM tenant WHERE tenant_id = ? AND affiliate_id = ?`,
-        [tenantId, affiliateId]
+        `SELECT 1 FROM tenant WHERE tenant_id = ? AND tenant_id IN (${AFFILIATE_TENANT_IDS_SQL})`,
+        [tenantId, affiliateId, affiliateId]
       );
       if (checkRows.length === 0) {
         return NextResponse.json({ error: 'Tenant not found or not associated with you' }, { status: 404 });
