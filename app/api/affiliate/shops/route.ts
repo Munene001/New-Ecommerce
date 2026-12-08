@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { verifyAffiliateAccess } from '@/lib/role/helper';
+import { verifyAffiliateAccess, AFFILIATE_SHOP_IDS_SQL } from '@/lib/role/helper';
 import pool from '@/lib/db';
 import { RowDataPacket } from 'mysql2';
 
@@ -16,8 +16,9 @@ export async function GET(request: NextRequest) {
     const limit = parseInt(searchParams.get('limit') || '20');
     const offset = (page - 1) * limit;
 
-    let whereClause = 'WHERE t.affiliate_id = ?';
-    const queryParams: (string | number)[] = [affiliateId];
+    // Referred shops plus shops given in affiliate_shop_access
+    let whereClause = `WHERE s.shop_id IN (${AFFILIATE_SHOP_IDS_SQL})`;
+    const queryParams: (string | number | null)[] = [affiliateId, affiliateId];
 
     if (tenantId) {
       whereClause += ' AND s.tenant_id = ?';
@@ -53,16 +54,17 @@ export async function GET(request: NextRequest) {
       [...queryParams, limit, offset]
     );
 
+    const mine = `s2.shop_id IN (${AFFILIATE_SHOP_IDS_SQL})`;
     const [statsRows] = await pool.query<RowDataPacket[]>(
       `SELECT 
-        (SELECT shop_type FROM shops s2 JOIN tenant t2 ON s2.tenant_id = t2.tenant_id WHERE t2.affiliate_id = ? GROUP BY shop_type ORDER BY COUNT(*) DESC LIMIT 1) as most_popular_type,
-        (SELECT COUNT(*) FROM shops s2 JOIN tenant t2 ON s2.tenant_id = t2.tenant_id WHERE t2.affiliate_id = ? GROUP BY shop_type ORDER BY COUNT(*) DESC LIMIT 1) as most_popular_count,
-        (SELECT shop_type FROM shops s2 JOIN tenant t2 ON s2.tenant_id = t2.tenant_id WHERE t2.affiliate_id = ? GROUP BY shop_type ORDER BY COUNT(*) ASC LIMIT 1) as least_popular_type,
-        (SELECT COUNT(*) FROM shops s2 JOIN tenant t2 ON s2.tenant_id = t2.tenant_id WHERE t2.affiliate_id = ? GROUP BY shop_type ORDER BY COUNT(*) ASC LIMIT 1) as least_popular_count,
-        (SELECT COUNT(*) FROM shops s2 JOIN tenant t2 ON s2.tenant_id = t2.tenant_id WHERE t2.affiliate_id = ?) as total_shops,
-        (SELECT COUNT(*) FROM shops s2 JOIN tenant t2 ON s2.tenant_id = t2.tenant_id WHERE t2.affiliate_id = ? AND s2.created_at > DATE_SUB(NOW(), INTERVAL 30 DAY)) as recently_created
+        (SELECT shop_type FROM shops s2 WHERE ${mine} GROUP BY shop_type ORDER BY COUNT(*) DESC LIMIT 1) as most_popular_type,
+        (SELECT COUNT(*) FROM shops s2 WHERE ${mine} GROUP BY shop_type ORDER BY COUNT(*) DESC LIMIT 1) as most_popular_count,
+        (SELECT shop_type FROM shops s2 WHERE ${mine} GROUP BY shop_type ORDER BY COUNT(*) ASC LIMIT 1) as least_popular_type,
+        (SELECT COUNT(*) FROM shops s2 WHERE ${mine} GROUP BY shop_type ORDER BY COUNT(*) ASC LIMIT 1) as least_popular_count,
+        (SELECT COUNT(*) FROM shops s2 WHERE ${mine}) as total_shops,
+        (SELECT COUNT(*) FROM shops s2 WHERE ${mine} AND s2.created_at > DATE_SUB(NOW(), INTERVAL 30 DAY)) as recently_created
       `,
-      [affiliateId, affiliateId, affiliateId, affiliateId, affiliateId, affiliateId]
+      Array(12).fill(affiliateId)
     );
     const stats = statsRows[0];
 
