@@ -109,6 +109,7 @@ function DashboardContent({ children }: { children: React.ReactNode }) {
 
   const getPageTitle = (path: string) => {
     if (path.includes("/products")) return "Products";
+    if (path.includes("/promotions")) return "Promotions";
     if (path.includes("/payments")) return "Payments";
     if (path.includes("/sales")) return "Sales & Analytics";
 

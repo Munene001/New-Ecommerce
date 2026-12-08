@@ -1,7 +1,7 @@
 "use client";
 
 import NavLink from "../ui/navLink";
-import { LayoutDashboard, Package,  ShoppingCart, HandCoins, ChartNoAxesCombined, SunMoon, Settings, LogOut,  CreditCard } from "lucide-react";
+import { LayoutDashboard, Package, ShoppingCart, HandCoins, ChartNoAxesCombined, SunMoon, Settings, LogOut, CreditCard, Tag } from "lucide-react";
 import Link from "next/link";
 import { useAuth } from "@/context/authcontext";
 import { useRouter } from "next/navigation";
@@ -25,13 +25,14 @@ const getDefaultNavItems = (shopSlug?: string): NavItem[] => [
   {
     href: `/dashboard/${shopSlug}/`,
     title: "Dashboard",
-    icon: LayoutDashboard
+    icon: LayoutDashboard,
   },
   {
     title: "Products",
     icon: Package,
     href: `/dashboard/${shopSlug}/products`,
   },
+ 
   {
     title: "Orders",
     icon: ShoppingCart,
@@ -41,30 +42,33 @@ const getDefaultNavItems = (shopSlug?: string): NavItem[] => [
   {
     href: `/dashboard/${shopSlug}/payments`,
     title: "Payments",
-    icon: HandCoins
+    icon: HandCoins,
   },
   {
     href: `/dashboard/${shopSlug}/sales`,
     title: "Sales and Analytics",
-    icon: ChartNoAxesCombined
+    icon: ChartNoAxesCombined,
   },
-   {
+  {
     href: `/dashboard/${shopSlug}/pos`,
     title: "Point of Sale",
-    icon: CreditCard
+    icon: CreditCard,
   },
- 
+   {
+    title: "Promotions",
+    icon: Tag,
+    href: `/dashboard/${shopSlug}/promotions`,
+  },
   {
     href: `/dashboard/${shopSlug}/appearance`,
     title: "Appearance",
-    icon: SunMoon
+    icon: SunMoon,
   },
   {
     href: `/dashboard/${shopSlug}/settings`,
     title: "Settings",
-    icon: Settings
+    icon: Settings,
   },
-  
 ];
 
 export default function BaseLeftMenu({ onMenuClicked, shopSlug, unviewedCount, navItems: customNavItems }: BaseLeftMenuProps) {
@@ -84,7 +88,7 @@ export default function BaseLeftMenu({ onMenuClicked, shopSlug, unviewedCount, n
       <div>
         {navItems.map((item) => {
           const showBadge = item.showBadge && unviewedCount > 0;
-          
+
           return (
             <div key={item.href} className="relative">
               <NavLink
