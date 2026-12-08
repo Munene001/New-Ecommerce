@@ -1,6 +1,6 @@
 // app/api/affiliate/tenants/route.ts
 import { NextRequest, NextResponse } from 'next/server';
-import { verifyAffiliateAccess } from '@/lib/role/helper';
+import { verifyAffiliateAccess, AFFILIATE_TENANT_IDS_SQL } from '@/lib/role/helper';
 import pool from '@/lib/db';
 import { RowDataPacket } from 'mysql2';
 
@@ -16,8 +16,9 @@ export async function GET(request: NextRequest) {
     const limit = parseInt(searchParams.get('limit') || '20');
     const offset = (page - 1) * limit;
 
-    let whereClause = 'WHERE t.affiliate_id = ?';
-    const queryParams: (string | number)[] = [affiliateId!];
+    // Referred tenants plus tenants of shops given in affiliate_shop_access
+    let whereClause = `WHERE t.tenant_id IN (${AFFILIATE_TENANT_IDS_SQL})`;
+    const queryParams: (string | number)[] = [affiliateId!, affiliateId!];
 
     if (status) {
       whereClause += ' AND t.account_status = ?';
@@ -72,8 +73,8 @@ export async function GET(request: NextRequest) {
         SUM(CASE WHEN account_status = 'active' THEN 1 ELSE 0 END) as active,
         SUM(CASE WHEN account_status IN ('expired', 'suspended') THEN 1 ELSE 0 END) as expired_suspended
        FROM tenant
-       WHERE affiliate_id = ?`,
-      [affiliateId]
+       WHERE tenant_id IN (${AFFILIATE_TENANT_IDS_SQL})`,
+      [affiliateId, affiliateId]
     );
     const stats = statsResult[0];
 

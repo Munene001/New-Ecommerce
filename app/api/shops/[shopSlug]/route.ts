@@ -133,10 +133,19 @@ export async function GET(
         )
         OR
         EXISTS (
-          SELECT 1 
+          SELECT 1
           FROM tenant t
           JOIN affiliate a ON t.affiliate_id = a.affiliate_id
-          WHERE t.tenant_id = s.tenant_id 
+          WHERE t.tenant_id = s.tenant_id
+          AND a.user_id = (SELECT user_id FROM users WHERE supabase_uid = ?)
+        )
+        OR
+        -- Affiliate given this shop in affiliate_shop_access (temporary, no staff role yet)
+        EXISTS (
+          SELECT 1
+          FROM affiliate_shop_access asa
+          JOIN affiliate a ON asa.affiliate_id = a.affiliate_id
+          WHERE asa.shop_id = s.shop_id
           AND a.user_id = (SELECT user_id FROM users WHERE supabase_uid = ?)
         )
       ) as is_owner,
@@ -151,7 +160,7 @@ export async function GET(
     WHERE s.shop_slug = ?
     `;
 
-    const [rows] = await pool.query<ShopRow[]>(query, [user?.id || null, user?.id || null, shopSlug]);
+    const [rows] = await pool.query<ShopRow[]>(query, [user?.id || null, user?.id || null, user?.id || null, shopSlug]);
 
     if (!rows || rows.length === 0) {
       return NextResponse.json({ error: "Shop not found" }, { status: 404 });
