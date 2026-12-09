@@ -4,6 +4,7 @@ import pool from '@/lib/db';
 import { RowDataPacket, ResultSetHeader } from 'mysql2';
 import { sendBuyerOrderEmail, sendSellerOrderEmail } from '@/lib/email/ordermail';
 import jwt from 'jsonwebtoken';
+import { priceFor, LIVE_PROMO_COLUMNS_SQL, LIVE_PROMO_JOIN_SQL, LivePromotionFields, PriceResult } from '@/lib/pricing';
 
 interface OrderItem {
   product_id: number;
@@ -28,7 +29,7 @@ interface OrderBody {
   items: OrderItem[];
 }
 
-interface ProductRow extends RowDataPacket {
+interface ProductRow extends RowDataPacket, LivePromotionFields {
   product_id: number;
   product_name: string;
   price: number;
@@ -87,11 +88,11 @@ async function generateOrderNumber(shopId: number, source: 'online' | 'pos'): Pr
   return `${prefix}-${shopId}-${dateStr}-${sequence}`;
 }
 
-function getEffectivePrice(row: ProductRow | VariantRow): number {
-  if (row.discount_price !== null && row.discount_price !== undefined && row.discount_price > 0) {
-    return Number(row.discount_price);
-  }
-  return Number(row.price);
+// Server-side price of one unit (lib/pricing.ts). A variant takes its product's live promotion.
+function getPrice(product: ProductRow | undefined, variant: VariantRow | undefined): PriceResult {
+  if (variant) return priceFor(variant.price, variant.discount_price, product ?? {});
+  if (product) return priceFor(product.price, product.discount_price, product);
+  return { unitPrice: 0, discountPrice: null, promotionId: null };
 }
 
 function normalizeId(id: any): number | null {
@@ -127,9 +128,11 @@ async function validateProductsAndStock(shopId: number, items: OrderItem[]): Pro
   const uniqueProductIds = [...new Set(productIds)];
   const productPlaceholders = uniqueProductIds.map(() => '?').join(',');
   const [products] = await pool.query<ProductRow[]>(
-    `SELECT product_id, product_name, price, discount_price, shop_id, product_type, stock_quantity
-     FROM products 
-     WHERE product_id IN (${productPlaceholders}) AND shop_id = ?`,
+    `SELECT p.product_id, p.product_name, p.price, p.discount_price, p.shop_id, p.product_type,
+            p.stock_quantity, ${LIVE_PROMO_COLUMNS_SQL}
+     FROM products p
+     ${LIVE_PROMO_JOIN_SQL}
+     WHERE p.product_id IN (${productPlaceholders}) AND p.shop_id = ?`,
     [...uniqueProductIds, shopId]
   );
   
@@ -308,7 +311,8 @@ export async function POST(request: NextRequest) {
           throw new Error(`Variant ${item.variant_id} not found. Please check your cart.`);
         }
         
-        const realPrice = variant ? getEffectivePrice(variant) : (product ? getEffectivePrice(product) : 0);
+        const priced = getPrice(product, variant);
+        const realPrice = priced.unitPrice;
         const productName = product?.product_name || '';
         const variantAttributes = variant?.attributes || null;
         
@@ -333,6 +337,7 @@ export async function POST(request: NextRequest) {
           quantity: Number(item.quantity),
           product_name: productName,
           price_at_time: realPrice,
+          promotion_id: priced.promotionId,
           variant_id: item.variant_id ? Number(item.variant_id) : null,
           variant_name: variantName,
           variant_attributes: typeof variantAttributes === 'string' 
@@ -364,12 +369,12 @@ export async function POST(request: NextRequest) {
       for (const item of orderItemsWithDetails) {
         await connection.query<ResultSetHeader>(
           `INSERT INTO order_items (
-            order_id, product_id, product_name, quantity, price_at_time,
+            order_id, product_id, product_name, quantity, price_at_time, promotion_id,
             variant_id, variant_name, variant_attributes
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
-            orderId, item.product_id, item.product_name, item.quantity, 
-            item.price_at_time, item.variant_id, item.variant_name, item.variant_attributes
+            orderId, item.product_id, item.product_name, item.quantity,
+            item.price_at_time, item.promotion_id, item.variant_id, item.variant_name, item.variant_attributes
           ]
         );
 

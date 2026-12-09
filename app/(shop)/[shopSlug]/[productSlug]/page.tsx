@@ -1,7 +1,12 @@
 import { createSupabaseServerClient } from "@/lib/supabase-server";
 import { notFound } from "next/navigation";
 import { Metadata } from "next";
+import Link from "next/link";
 import pool from "@/lib/db";
+import {
+  effectivePriceSql, discountPriceSql, LIVE_PROMO_JOIN_SQL, LIVE_PROMO_COLUMNS_SQL,
+} from "@/lib/pricing";
+import { applyLiveTheme, promotionColor } from "@/lib/promotions";
 import ProductGallery from "./components/productGallery";
 import ProductWrapper from "./components/productWrapper";
 import ProductTabs from "./components/productTabs";
@@ -139,7 +144,8 @@ export default async function ProductPage({ params }: PageProps) {
 
   if (!shopRes.ok) notFound();
 
-  const shopData = await shopRes.json();
+  // Same live theme as the shop layout (colours of a live themed promotion)
+  const shopData = applyLiveTheme(await shopRes.json());
   const shopId = shopData.shopId;
   const secondaryColor = shopData.secondaryColor || "#000000";
 
@@ -152,10 +158,11 @@ export default async function ProductPage({ params }: PageProps) {
         p.product_slug,
         p.description,
         p.price,
-        p.discount_price,
+        ${discountPriceSql("p.price", "p.discount_price")} AS discount_price,
         p.stock_quantity,
         p.product_type,
         p.status,
+        ${LIVE_PROMO_COLUMNS_SQL},
         p.attributes,
         p.created_at,
         p.updated_at,
@@ -177,7 +184,7 @@ export default async function ProductPage({ params }: PageProps) {
               'variant_id', pv.variant_id,
               'attributes', pv.attributes,
               'price', pv.price,
-              'discount_price', pv.discount_price,
+              'discount_price', ${discountPriceSql("pv.price", "pv.discount_price")},
               'stock_quantity', pv.stock_quantity,
               'created_at', pv.created_at,
               'updated_at', pv.updated_at
@@ -187,12 +194,12 @@ export default async function ProductPage({ params }: PageProps) {
           WHERE pv.product_id = p.product_id
         ) as variants,
         (
-          SELECT MIN(COALESCE(pv.discount_price, pv.price))
+          SELECT MIN(${effectivePriceSql("pv.price", "pv.discount_price")})
           FROM product_variants pv
           WHERE pv.product_id = p.product_id
         ) as min_effective_price,
         (
-          SELECT MAX(COALESCE(pv.discount_price, pv.price))
+          SELECT MAX(${effectivePriceSql("pv.price", "pv.discount_price")})
           FROM product_variants pv
           WHERE pv.product_id = p.product_id
         ) as max_effective_price,
@@ -212,6 +219,7 @@ export default async function ProductPage({ params }: PageProps) {
           WHERE pv.product_id = p.product_id
         ) as total_stock
      FROM products p
+     ${LIVE_PROMO_JOIN_SQL}
      WHERE p.product_slug = ? AND p.shop_id = ?`,
     [productSlug, shopId],
   );
@@ -235,6 +243,11 @@ export default async function ProductPage({ params }: PageProps) {
     updated_at: string;
     images: string | null;
     variants: string | null;
+    live_promotion_id: number | null;
+    live_promotion_name: string | null;
+    live_promotion_slug: string | null;
+    live_promotion_color: string | null;
+    live_promotion_theme: "none" | "christmas" | null;
     min_effective_price: number | null;
     max_effective_price: number | null;
     min_original_price: number | null;
@@ -433,6 +446,15 @@ export default async function ProductPage({ params }: PageProps) {
         ? (row.total_stock || 0) > 0
         : row.stock_quantity > 0,
     can_publish: false,
+    promotion: row.live_promotion_id
+      ? {
+          id: row.live_promotion_id,
+          name: row.live_promotion_name ?? "",
+          slug: row.live_promotion_slug ?? "",
+          color: promotionColor({ theme: row.live_promotion_theme, themeColor: row.live_promotion_color }),
+          theme: row.live_promotion_theme,
+        }
+      : null,
   };
 
   const [categoryRows] = await pool.query(
@@ -454,7 +476,7 @@ export default async function ProductPage({ params }: PageProps) {
           p.product_name, 
           p.product_slug, 
           p.price, 
-          p.discount_price, 
+          ${discountPriceSql("p.price", "p.discount_price")} AS discount_price, 
           p.stock_quantity, 
           p.product_type,
           CASE 
@@ -463,6 +485,7 @@ export default async function ProductPage({ params }: PageProps) {
             ELSE p.stock_quantity
           END as effective_stock
        FROM products p
+       ${LIVE_PROMO_JOIN_SQL}
        JOIN product_categories pc ON p.product_id = pc.product_id
        WHERE p.shop_id = ? 
          AND p.product_id != ?
@@ -484,22 +507,23 @@ export default async function ProductPage({ params }: PageProps) {
     const excludePlaceholders = excludeIds.map(() => "?").join(",");
     const [randomRows] = await pool.query(
       `SELECT 
-          product_id, 
-          product_name, 
-          product_slug, 
-          price, 
-          discount_price, 
-          stock_quantity, 
-          product_type,
+          p.product_id, 
+          p.product_name, 
+          p.product_slug, 
+          p.price, 
+          ${discountPriceSql("p.price", "p.discount_price")} AS discount_price, 
+          p.stock_quantity, 
+          p.product_type,
           CASE 
-            WHEN product_type = 'variable' 
-            THEN COALESCE((SELECT SUM(pv.stock_quantity) FROM product_variants pv WHERE pv.product_id = products.product_id), 0)
-            ELSE stock_quantity
+            WHEN p.product_type = 'variable' 
+            THEN COALESCE((SELECT SUM(pv.stock_quantity) FROM product_variants pv WHERE pv.product_id = p.product_id), 0)
+            ELSE p.stock_quantity
           END as effective_stock
-       FROM products
-       WHERE shop_id = ? 
-         AND product_id NOT IN (${excludePlaceholders})
-         AND status = 'published'
+       FROM products p
+       ${LIVE_PROMO_JOIN_SQL}
+       WHERE p.shop_id = ? 
+         AND p.product_id NOT IN (${excludePlaceholders})
+         AND p.status = 'published'
        ORDER BY RAND()
        LIMIT ?`,
       [shopId, ...excludeIds, needed],
@@ -538,6 +562,17 @@ export default async function ProductPage({ params }: PageProps) {
   return (
     <>
       <PageBar breadcrumb="Product" itemName={product.product_name} />
+      {product.promotion && (
+        <div className="max-w-7xl mx-auto px-4 pt-4">
+          <Link
+            href={`/${shopSlug}?promotion=${encodeURIComponent(product.promotion.slug ?? "")}`}
+            className="inline-flex items-center gap-2 px-3 py-1.5 rounded-sm text-white text-sm font-medium font-[Poppins]"
+            style={{ backgroundColor: product.promotion.color }}
+          >
+            {product.promotion.name}: see all its products →
+          </Link>
+        </div>
+      )}
       <div className="max-w-7xl mx-auto px-4 py-6">
         <div className="flex flex-col lg:flex-row gap-6 lg:h-[75vh]">
           <div className="lg:w-[38%]">

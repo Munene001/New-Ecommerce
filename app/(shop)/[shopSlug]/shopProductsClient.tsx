@@ -11,6 +11,7 @@ import { useEffect, useRef, useState, useCallback } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import ActiveFilterChips from "./components/activeFiltersChip";
 import SearchBar from "@/app/components/ui/searchBar";
+import PromotionStrip from "./components/promotionStrip";
 
 const ProductCardSkeleton = () => (
   <div className="w-full font-[Poppins] animate-pulse">
@@ -41,6 +42,7 @@ export default function ShopProductsClient() {
     clearPriceRange,
     setSortBy,
     toggleInStock,
+    setPromotion,
     clearFilters,
     loadMoreProducts,
     searchInput,
@@ -77,6 +79,14 @@ export default function ShopProductsClient() {
     handleSearchBarMount(element);
   }, [handleSearchBarMount]);
 
+  // Arriving from a promotion link (?promotion=<slug>): apply it once, like a category.
+  // The filter state lives in the shop layout, so it doesn't re-read the URL by itself.
+  const promotionFromUrl = useRef(searchParams.get("promotion"));
+  useEffect(() => {
+    if (promotionFromUrl.current) setPromotion(promotionFromUrl.current);
+    promotionFromUrl.current = null;
+  }, [setPromotion]);
+
   // Scroll to top of page when filters change
   useEffect(() => {
     if (prevFiltersRef.current === activeFilters) return;
@@ -102,6 +112,13 @@ export default function ShopProductsClient() {
 
   return (
     <div>
+      {/* Live promotions as strips, ending soonest first (hidden while a promotion filter is on) */}
+      {!activeFilters.promotion &&
+        (shop.livePromotions ?? [])
+          .filter((p) => p.products.length > 0)
+          .map((p) => (
+            <PromotionStrip key={p.id} promotion={p} shopSlug={shop.shopSlug} onSelect={setPromotion} />
+          ))}
       <PageBar breadcrumb="Shop" itemCount={totalCount} />
 
       {/* Mobile filter bar */}
@@ -160,6 +177,8 @@ export default function ShopProductsClient() {
                 categories={shop.categories || []}
                 maxPrice={shop.maxPrice}
                 onClose={() => setIsFilterOpen(false)} 
+                promotions={shop.livePromotions || []}
+                onSetPromotion={setPromotion}
               />
             </div>
           </div>
@@ -180,6 +199,8 @@ export default function ShopProductsClient() {
               onSetSortBy={setSortBy}
               maxPrice={shop.maxPrice}
               categories={shop.categories || []}
+              promotions={shop.livePromotions || []}
+              onSetPromotion={setPromotion}
             />
           </aside>
 
@@ -195,6 +216,8 @@ export default function ShopProductsClient() {
               onRemovePriceRange={clearPriceRange}
               onRemoveSort={() => setSortBy("random")}
               onRemoveInStock={toggleInStock}
+              onRemovePromotion={() => setPromotion(null)}
+              promotions={shop.livePromotions ?? []}
               onClearAll={clearFilters}
               secondaryColor={shop.secondaryColor}
             />

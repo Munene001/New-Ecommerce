@@ -1,8 +1,10 @@
 "use client";
 
-import { ArrowLeftRight, Check, X } from "lucide-react";
+import { ArrowLeftRight, Check, Tag, X } from "lucide-react";
 import { useState, useMemo } from "react";
 import { Range } from "react-range";
+import { LivePromotion, promotionColor } from "@/lib/promotions";
+import { reopenPromotionStrip } from "./promotionStrip";
 
 // ✅ UPDATED: Added 'random' to SortOption
 type SortOption = "newest" | "oldest" | "price_low" | "price_high" | "random";
@@ -18,11 +20,13 @@ interface ShopFilters {
   priceRange: PriceRange | null;
   sortBy: SortOption;
   inStock: boolean;
+  promotion?: string | null;
 }
 
 interface FilterProps {
   shopData: {
     secondaryColor: string;
+    shopSlug?: string;
   };
   activeFilters: ShopFilters;
   onToggleCategory: (categoryId: string) => void | Promise<void>;
@@ -32,6 +36,9 @@ interface FilterProps {
   categories: { id: string; name: string }[];
   maxPrice: number;
   onClose?: () => void;
+  /** Live promotions, listed as "Offers" (only shown while one is live) */
+  promotions?: LivePromotion[];
+  onSetPromotion?: (slug: string | null) => void | Promise<void>;
 }
 
 export default function Filter({
@@ -44,6 +51,8 @@ export default function Filter({
   categories,
   maxPrice,
   onClose,
+  promotions = [],
+  onSetPromotion,
 }: FilterProps) {
   const maxLimit = maxPrice || 150000;
   
@@ -78,6 +87,15 @@ export default function Filter({
 
   const handleToggleCategory = async (categoryId: string) => {
     await onToggleCategory(categoryId);
+    if (onClose) onClose();
+  };
+
+  // Tap an offer → only its products (tap again → off). Also shows its strip again if it was closed.
+  const handleTogglePromotion = async (p: LivePromotion) => {
+    if (!onSetPromotion) return;
+    const on = activeFilters.promotion === p.slug;
+    if (!on && shopData.shopSlug) reopenPromotionStrip(shopData.shopSlug, p.id);
+    await onSetPromotion(on ? null : p.slug);
     if (onClose) onClose();
   };
 
@@ -199,6 +217,33 @@ export default function Filter({
             ))}
           </div>
         </div>
+
+        {/* Offers: live promotions, so they can be found again after clearing or closing the strip */}
+        {onSetPromotion && promotions.length > 0 && (
+          <div>
+            <h3 className="font-medium mb-2 text-gray-700">Offers</h3>
+            <div className="space-y-2">
+              {promotions.map((p) => {
+                const on = activeFilters.promotion === p.slug;
+                const color = promotionColor(p);
+                return (
+                  <button key={p.id} type="button" onClick={() => handleTogglePromotion(p)}
+                    className="w-full flex items-center gap-2 text-left group" aria-pressed={on}>
+                    <span className="w-4 h-4 rounded border flex items-center justify-center flex-shrink-0 transition-colors"
+                      style={{ borderColor: on ? color : "#d1d5db", backgroundColor: on ? color : "transparent" }}>
+                      {on && <Check size={12} className="text-white" />}
+                    </span>
+                    <span className="w-5 h-5 rounded-full flex items-center justify-center flex-shrink-0 text-[11px]"
+                      style={{ backgroundColor: color }} aria-hidden="true">
+                      {p.theme === "christmas" ? "🎄" : <Tag size={11} className="text-white" />}
+                    </span>
+                    <span className="text-sm text-gray-900 truncate">{p.name}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         {/* Categories */}
         <div>

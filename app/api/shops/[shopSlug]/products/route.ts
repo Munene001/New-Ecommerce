@@ -1,6 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
 import pool from '@/lib/db';
 import { RowDataPacket } from 'mysql2';
+import {
+  effectivePriceSql, discountPriceSql, LIVE_PROMO_JOIN_SQL, LIVE_PROMO_COLUMNS_SQL,
+} from '@/lib/pricing';
+
+// Prices with a live promotion applied (lib/pricing.ts); queries join the promotion as `lp`.
+const EP_P = effectivePriceSql('p.price', 'p.discount_price');
+const EP_PV = effectivePriceSql('pv.price', 'pv.discount_price');
+const DP_P = discountPriceSql('p.price', 'p.discount_price');
+const DP_PV = discountPriceSql('pv.price', 'pv.discount_price');
 
 interface ShopRow extends RowDataPacket {
   shop_id: number;
@@ -27,6 +36,11 @@ interface ProductVariant {
 }
 
 interface ProductRow extends RowDataPacket {
+  live_promotion_id: number | null;
+  live_promotion_name: string | null;
+  live_promotion_slug: string | null;
+  live_promotion_color: string | null;
+  live_promotion_theme: 'none' | 'christmas' | null;
   product_id: number;
   product_name: string;
   product_slug: string;
@@ -63,6 +77,8 @@ export async function GET(
   const maxPrice = searchParams.get('maxPrice');
   const sortBy = searchParams.get('sortBy') || 'newest';
   const inStock = searchParams.get('inStock') === 'true';
+  // Only the products of this live promotion (the promotion page)
+  const promotionSlug = searchParams.get('promotion');
   
   const seed = parseInt(searchParams.get('seed') || Date.now().toString(), 10);
 
@@ -78,6 +94,11 @@ export async function GET(
 
     let whereClause = 'WHERE p.shop_id = ? AND p.status = "published"';
     const queryParams: (string | number)[] = [shopId];
+
+    if (promotionSlug) {
+      whereClause += ' AND lp.slug = ?';
+      queryParams.push(promotionSlug);
+    }
 
     if (search) {
       const searchTerm = `%${search}%`;
@@ -98,33 +119,33 @@ export async function GET(
     // ===== PRICE RANGE FIX: Uses variant pricing correctly =====
     if (minPrice && maxPrice) {
       whereClause += ` AND (
-        (p.product_type = 'simple' AND COALESCE(p.discount_price, p.price) BETWEEN ? AND ?) OR
+        (p.product_type = 'simple' AND ${EP_P} BETWEEN ? AND ?) OR
         (p.product_type = 'variable' AND EXISTS (
           SELECT 1 FROM product_variants pv 
           WHERE pv.product_id = p.product_id 
-          AND COALESCE(pv.discount_price, pv.price) BETWEEN ? AND ?
+          AND ${EP_PV} BETWEEN ? AND ?
         ))
       )`;
       queryParams.push(Number(minPrice), Number(maxPrice));
       queryParams.push(Number(minPrice), Number(maxPrice));
     } else if (minPrice) {
       whereClause += ` AND (
-        (p.product_type = 'simple' AND COALESCE(p.discount_price, p.price) >= ?) OR
+        (p.product_type = 'simple' AND ${EP_P} >= ?) OR
         (p.product_type = 'variable' AND EXISTS (
           SELECT 1 FROM product_variants pv 
           WHERE pv.product_id = p.product_id 
-          AND COALESCE(pv.discount_price, pv.price) >= ?
+          AND ${EP_PV} >= ?
         ))
       )`;
       queryParams.push(Number(minPrice));
       queryParams.push(Number(minPrice));
     } else if (maxPrice) {
       whereClause += ` AND (
-        (p.product_type = 'simple' AND COALESCE(p.discount_price, p.price) <= ?) OR
+        (p.product_type = 'simple' AND ${EP_P} <= ?) OR
         (p.product_type = 'variable' AND EXISTS (
           SELECT 1 FROM product_variants pv 
           WHERE pv.product_id = p.product_id 
-          AND COALESCE(pv.discount_price, pv.price) <= ?
+          AND ${EP_PV} <= ?
         ))
       )`;
       queryParams.push(Number(maxPrice));
@@ -165,11 +186,10 @@ export async function GET(
         orderByClause += `
           ${inStockCase} DESC,
           COALESCE(
-            (SELECT MIN(COALESCE(pv.discount_price, pv.price))
+            (SELECT MIN(${EP_PV})
              FROM product_variants pv 
              WHERE pv.product_id = p.product_id),
-            p.discount_price,
-            p.price
+            ${EP_P}
           ) ASC
         `;
         break;
@@ -177,11 +197,10 @@ export async function GET(
         orderByClause += `
           ${inStockCase} DESC,
           COALESCE(
-            (SELECT MAX(COALESCE(pv.discount_price, pv.price))
+            (SELECT MAX(${EP_PV})
              FROM product_variants pv 
              WHERE pv.product_id = p.product_id),
-            p.price,
-            p.discount_price
+            ${EP_P}
           ) DESC
         `;
         break;
@@ -212,7 +231,7 @@ export async function GET(
     }
 
     const [countResult] = await pool.query<CountResult[]>(
-      `SELECT COUNT(*) as total FROM products p ${whereClause}`,
+      `SELECT COUNT(*) as total FROM products p ${LIVE_PROMO_JOIN_SQL} ${whereClause}`,
       queryParams
     );
     const totalCount = countResult[0].total;
@@ -225,9 +244,10 @@ export async function GET(
         p.product_slug,
         p.description,
         p.price,
-        p.discount_price,
+        ${DP_P} AS discount_price,
         p.stock_quantity,
         p.product_type,
+        ${LIVE_PROMO_COLUMNS_SQL},
         p.created_at,
         ${inStockCase} as in_stock_status,
         (
@@ -249,7 +269,7 @@ export async function GET(
               'variant_id', pv.variant_id,
               'attributes', pv.attributes,
               'price', pv.price,
-              'discount_price', pv.discount_price,
+              'discount_price', ${DP_PV},
               'stock_quantity', pv.stock_quantity
             )
           )
@@ -257,12 +277,12 @@ export async function GET(
           WHERE pv.product_id = p.product_id
         ) as variants,
         (
-          SELECT MIN(COALESCE(pv.discount_price, pv.price))
+          SELECT MIN(${EP_PV})
           FROM product_variants pv
           WHERE pv.product_id = p.product_id
         ) as min_effective_price,
         (
-          SELECT MAX(COALESCE(pv.discount_price, pv.price))
+          SELECT MAX(${EP_PV})
           FROM product_variants pv
           WHERE pv.product_id = p.product_id
         ) as max_effective_price,
@@ -282,6 +302,7 @@ export async function GET(
           WHERE pv.product_id = p.product_id
         ) as total_stock
       FROM products p
+      ${LIVE_PROMO_JOIN_SQL}
       ${whereClause}
       ${orderByClause}
       LIMIT ? OFFSET ?`,
@@ -371,7 +392,16 @@ export async function GET(
         variants: variants || [],
         display_price: displayPrice,
         stock_info: stockInfo,
-        in_stock: inStock
+        in_stock: inStock,
+        promotion: p.live_promotion_id
+          ? {
+              id: p.live_promotion_id,
+              name: p.live_promotion_name,
+              slug: p.live_promotion_slug,
+              color: p.live_promotion_color,
+              theme: p.live_promotion_theme,
+            }
+          : null,
       };
     });
 

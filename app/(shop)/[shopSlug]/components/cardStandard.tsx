@@ -4,12 +4,13 @@ import Link from "next/link";
 import { useEffect, useState, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { Product } from "@/lib/types/product";
-import { ShoppingCart, ShoppingBag, ShoppingBasket } from "lucide-react";
+import { ShoppingCart, ShoppingBag, ShoppingBasket, Tag } from "lucide-react";
 import ButtonCart from "@/app/components/ui/buttonCart";
 import { useCart } from '@/context/shopCartContext';
 import { useShop } from "@/app/(shop)/ShopContext";
 import { useToast } from '@/context/toastContext';
 import Image from "next/image";
+import { CHRISTMAS } from "@/lib/promotions";
 
 interface Props {
   product: Product;
@@ -39,6 +40,10 @@ export default function ProductCardStandard({ product, shopSlug }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const { addToCart } = useCart(); 
   const { shop } = useShop();
+  // While a festive theme is live, the card's discount badge and prices use its colours
+  const themed = shop?.activeTheme === "christmas";
+  const badgeColor = themed ? CHRISTMAS.accent : "#DC2626";
+  const priceColor = themed ? CHRISTMAS.bg : "#034810";
   const { showToast } = useToast();
 
   const formatPrice = (price: number) => {
@@ -165,8 +170,27 @@ export default function ProductCardStandard({ product, shopSlug }: Props) {
         >
           {/* ✅ Only show discount badge for simple products */}
           {!displayPrice.isVariable && displayPrice.hasDiscount && discountPercentage > 0 && (
-            <div className="absolute top-2 left-2 z-10 text-white text-xs font-bold font-[Poppins] px-2 py-1 bg-red-600">
+            <div className="absolute top-2 left-2 z-10 text-white text-xs font-bold font-[Poppins] px-2 py-1"
+              style={{ backgroundColor: badgeColor }}>
               -{discountPercentage}% 
+            </div>
+          )}
+
+          {/* Live promotion: a small icon (🎄 for Christmas), its name only as a tooltip */}
+          {product.promotion && (
+            <div
+              title={product.promotion.name}
+              aria-label={product.promotion.name}
+              className="absolute top-2 right-2 z-10 w-7 h-7 rounded-full flex items-center justify-center shadow-sm"
+              style={{
+                backgroundColor: product.promotion.theme === "christmas" ? CHRISTMAS.bg : (product.promotion.color || "#111111"),
+              }}
+            >
+              {product.promotion.theme === "christmas" ? (
+                <span className="text-sm leading-none">🎄</span>
+              ) : (
+                <Tag className="w-4 h-4 text-white" />
+              )}
             </div>
           )}
 
@@ -197,8 +221,8 @@ export default function ProductCardStandard({ product, shopSlug }: Props) {
             </h3>
           </Link>
 
-          <div className="flex flex-row mt-1 text-[14px] items-center gap-2 font-[inter] font-semibold text-[#034810]">
-            <span className="text-base text-[#034810] font-semibold">
+          <div className="flex flex-row mt-1 text-[14px] items-center gap-2 font-[inter] font-semibold" style={{ color: priceColor }}>
+            <span className="text-base font-semibold">
               ksh {displayPrice.display}
             </span>
             {displayPrice.hasDiscount && displayPrice.originalDisplay && (

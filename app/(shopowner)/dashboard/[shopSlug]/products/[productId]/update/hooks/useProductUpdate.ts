@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
+import { ProductPromotionInfo } from "../../../add/components/pricingForm";
 import { useParams, useRouter } from "next/navigation";
 import { useShop } from "@/app/(shopowner)/shopownerContext";
 import { useAuth } from "@/context/authcontext";
@@ -49,6 +50,8 @@ export function useProductUpdate() {
 
   const [loading, setLoading] = useState(false);
   const [isLoadingProduct, setIsLoadingProduct] = useState(true);
+  // The promotion the product is in (its discount is set there), or null
+  const [promotion, setPromotion] = useState<ProductPromotionInfo | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
 
   const [modalState, setModalState] = useState<{
@@ -108,6 +111,7 @@ export function useProductUpdate() {
       const productRes = await fetch(`/api/shopowner/products/${productId}`);
       if (!productRes.ok) throw new Error('Failed to fetch product');
       const productData = await productRes.json();
+      setPromotion(productData.promotion ?? null);
 
       const categoriesRes = await fetch(`/api/shopowner/products/${productId}/categories`);
       if (!categoriesRes.ok) throw new Error('Failed to fetch product categories');
@@ -777,6 +781,7 @@ export function useProductUpdate() {
   };
 
   return {
+    promotion,
     activeIndex,
     setActiveIndex,
     sections,

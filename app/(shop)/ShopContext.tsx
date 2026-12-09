@@ -1,8 +1,10 @@
 // app/(shop)/ShopContext.tsx
 "use client";
 import * as React from 'react'
+import { applyLiveTheme } from "@/lib/promotions";
 import { createContext, useContext, useState, useEffect } from "react";
 import { useLeadTracking } from '@/lib/hooks/useTracking';
+import type { LivePromotion, PromotionTheme } from '@/lib/promotions';
 
 interface ShopData {
   shopId: number;
@@ -32,6 +34,11 @@ interface ShopData {
     is_active: boolean;
   } | null;
   
+  // Live promotions, ending soonest first, and the festive theme in force (see applyLiveTheme)
+  livePromotions?: LivePromotion[];
+  activeTheme?: PromotionTheme;
+  themeAccent?: string | null;
+
   // Tenant status fields
   tenantStatus?: string;
   statusExpiryDate?: string | null;
@@ -87,7 +94,8 @@ export function ShopProvider({
         const res = await fetch(`/api/shops/${initialShopData.shopSlug}`);
         if (res.ok) {
           const data = await res.json();
-          setShop(data);
+          // Same as the layout: a live promotion's theme and top-bar message (else they'd drop here)
+          setShop(applyLiveTheme(data));
         }
       } catch (error) {
         console.error('Failed to refresh shop data:', error);

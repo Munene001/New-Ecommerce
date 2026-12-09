@@ -2,6 +2,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import { verifyShopAccess } from '@/lib/role/helper';
 import pool from '@/lib/db';
 import { RowDataPacket, ResultSetHeader } from 'mysql2';
+import {
+  effectivePriceSql, discountPriceSql, LIVE_PROMO_JOIN_SQL, LIVE_PROMO_COLUMNS_SQL, NAIROBI_NOW_SQL,
+} from '@/lib/pricing';
 
 interface ShopRow extends RowDataPacket {
   shop_type: string;
@@ -38,6 +41,12 @@ interface ProductVariant {
 }
 
 interface ProductRow extends RowDataPacket {
+  promotion_id: number | null;
+  promotion_name: string | null;
+  promotion_status: 'active' | 'inactive' | null;
+  promotion_starts_at: string | null;
+  promotion_ends_at: string | null;
+  live_promotion_id: number | null;
   product_id: number;
   shop_id: number;
   shop_type: string;
@@ -111,6 +120,13 @@ export async function GET(req: NextRequest) {
     const sortBy = searchParams.get('sortBy') || 'newest';
     const inStock = searchParams.get('inStock');
     const status = searchParams.get('status');
+    // POS asks for selling prices (live promotion applied). The product list and editor get the
+    // stored discount_price, so a promotion price is never saved back as the product's own.
+    const selling = searchParams.get('pricing') === 'selling';
+    const DP_P = selling ? discountPriceSql('p.price', 'p.discount_price') : 'p.discount_price';
+    const DP_PV = selling ? discountPriceSql('pv.price', 'pv.discount_price') : 'pv.discount_price';
+    const EP_P = selling ? effectivePriceSql('p.price', 'p.discount_price') : 'COALESCE(p.discount_price, p.price)';
+    const EP_PV = selling ? effectivePriceSql('pv.price', 'pv.discount_price') : 'COALESCE(pv.discount_price, pv.price)';
     const page = parseInt(searchParams.get('page') || '1');
     const limit = parseInt(searchParams.get('limit') || '20');
     const offset = (page - 1) * limit;
@@ -188,10 +204,10 @@ export async function GET(req: NextRequest) {
     let orderByClause = 'ORDER BY ';
     switch(sortBy) {
       case 'price_low':
-        orderByClause += 'COALESCE(p.discount_price, p.price) ASC';
+        orderByClause += `${EP_P} ASC`;
         break;
       case 'price_high':
-        orderByClause += 'COALESCE(p.discount_price, p.price) DESC';
+        orderByClause += `${EP_P} DESC`;
         break;
       case 'oldest':
         orderByClause += 'p.created_at ASC';
@@ -257,13 +273,19 @@ export async function GET(req: NextRequest) {
         p.product_slug,
         p.description,
         p.price,
-        p.discount_price,
+        ${DP_P} AS discount_price,
         p.stock_quantity,
         p.product_type,
         p.status,
         p.attributes,
         p.created_at,
         p.updated_at,
+        p.promotion_id,
+        anyp.name AS promotion_name,
+        anyp.status AS promotion_status,
+        anyp.starts_at AS promotion_starts_at,
+        anyp.ends_at AS promotion_ends_at,
+        ${LIVE_PROMO_COLUMNS_SQL},
         (
           SELECT JSON_ARRAYAGG(
             JSON_OBJECT(
@@ -283,7 +305,7 @@ export async function GET(req: NextRequest) {
               'variant_id', pv.variant_id,
               'attributes', pv.attributes,
               'price', pv.price,
-              'discount_price', pv.discount_price,
+              'discount_price', ${DP_PV},
               'stock_quantity', pv.stock_quantity,
               'created_at', pv.created_at,
               'updated_at', pv.updated_at
@@ -293,7 +315,7 @@ export async function GET(req: NextRequest) {
           WHERE pv.product_id = p.product_id
         ) as variants,
         (
-          SELECT MIN(COALESCE(pv.discount_price, pv.price))
+          SELECT MIN(${EP_PV})
           FROM product_variants pv
           WHERE pv.product_id = p.product_id
         ) as min_variant_price,
@@ -308,6 +330,9 @@ export async function GET(req: NextRequest) {
           WHERE pv.product_id = p.product_id
         ) as total_variant_stock
       FROM products p
+      ${LIVE_PROMO_JOIN_SQL}
+      LEFT JOIN promotions anyp
+        ON anyp.promotion_id = p.promotion_id AND anyp.ends_at > ${NAIROBI_NOW_SQL}
       ${whereClause}
       ${orderByClause}
       LIMIT ? OFFSET ?
@@ -367,7 +392,18 @@ export async function GET(req: NextRequest) {
         in_stock: p.product_type === 'variable' 
           ? (p.total_variant_stock || 0) > 0 
           : p.stock_quantity > 0,
-        can_publish: p.status === 'draft'
+        can_publish: p.status === 'draft',
+        // The promotion the product is in (scheduled, live or switched off; not ended)
+        promotion: p.promotion_id && p.promotion_name
+          ? {
+              id: p.promotion_id,
+              name: p.promotion_name,
+              status: p.promotion_status,
+              starts_at: p.promotion_starts_at,
+              ends_at: p.promotion_ends_at,
+              live: !!p.live_promotion_id,
+            }
+          : null,
       };
     });
 
