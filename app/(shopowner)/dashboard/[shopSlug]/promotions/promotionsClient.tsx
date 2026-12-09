@@ -8,6 +8,7 @@ import { X, Plus } from "lucide-react";
 import PromotionsStatsCards from "./components/promotionsStatsCards";
 import PromotionsTable from "./components/promotionsTable";
 import PromotionModal from "./components/promotionModal";
+import ConfirmModal, { ConfirmRequest } from "./components/confirmModal";
 import { usePromotions, Promotion } from "./hooks/usePromotions";
 
 interface PromotionsClientProps {
@@ -19,6 +20,7 @@ export default function PromotionsClient({ shopId, shopSlug }: PromotionsClientP
   const [searchInput, setSearchInput] = useState("");
   const [stateFilter, setStateFilter] = useState("");
   const [modalOpen, setModalOpen] = useState(false);
+  const [confirming, setConfirming] = useState<ConfirmRequest | null>(null);
   const [editing, setEditing] = useState<Promotion | null>(null);
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
@@ -44,14 +46,19 @@ export default function PromotionsClient({ shopId, shopSlug }: PromotionsClientP
     return null;
   };
 
-  const handleDelete = async (p: Promotion) => {
-    if (!confirm(`Delete "${p.name}"? Its products go back to their regular prices.`)) return;
-    const result = await deletePromotion(p.promotion_id);
-    setMessage(result.ok
-      ? { type: 'success', text: 'Promotion deleted' }
-      : { type: 'error', text: result.error ?? 'Failed to delete' });
-    if (result.ok) await refreshPromotions();
-  };
+  const handleDelete = (p: Promotion) => setConfirming({
+    title: 'Delete promotion',
+    message: `Delete "${p.name}"? Its products go back to their regular prices.`,
+    confirmLabel: 'Delete',
+    danger: true,
+    onConfirm: async () => {
+      const result = await deletePromotion(p.promotion_id);
+      setMessage(result.ok
+        ? { type: 'success', text: 'Promotion deleted' }
+        : { type: 'error', text: result.error ?? 'Failed to delete' });
+      if (result.ok) await refreshPromotions();
+    },
+  });
 
   const handleToggle = async (p: Promotion) => {
     const next = p.status === 'active' ? 'inactive' : 'active';
@@ -98,6 +105,8 @@ export default function PromotionsClient({ shopId, shopSlug }: PromotionsClientP
 
       <PromotionsTable promotions={filtered} loading={loading} shopSlug={shopSlug}
         onEdit={(p) => { setEditing(p); setModalOpen(true); }} onDelete={handleDelete} onToggle={handleToggle} />
+
+      <ConfirmModal request={confirming} onClose={() => setConfirming(null)} />
 
       {modalOpen && (
         <PromotionModal key={editing?.promotion_id ?? 'new'} promotion={editing}

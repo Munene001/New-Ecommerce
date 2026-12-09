@@ -7,6 +7,7 @@ import SimpleToast from "@/app/components/ui/simpleToast";
 import LinkedProductsList, { LinkedProduct } from "../components/linkedProductsList";
 import ProductPicker, { CandidateProduct } from "../components/productPicker";
 import StateBadge from "../components/stateBadge";
+import ConfirmModal, { ConfirmRequest } from "../components/confirmModal";
 import { Promotion, DiscountType, discountLabel, formatPromoDate } from "../hooks/usePromotions";
 import { promotionColor } from "@/lib/promotions";
 
@@ -18,6 +19,7 @@ export default function PromotionDetailClient({ shopId, shopSlug, promotionId }:
   const [candidates, setCandidates] = useState<CandidateProduct[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [confirming, setConfirming] = useState<ConfirmRequest | null>(null);
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   const productsUrl = `/api/shopowner/promotions/${promotionId}/products`;
@@ -57,23 +59,31 @@ export default function PromotionDetailClient({ shopId, shopSlug, promotionId }:
   };
 
   const handleLink = (products: CandidateProduct[]) => {
-    const withSale = products.filter((p) => p.has_sale_price);
-    if (withSale.length && !confirm(
-      `${withSale.length === 1 ? `"${withSale[0].product_name}" has` : `${withSale.length} products have`} a discount price. ` +
-      `It will be removed: a product has one discount, the promotion's. Continue?`
-    )) return;
-    run(fetch(productsUrl, {
+    const link = () => run(fetch(productsUrl, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ shopId, productIds: products.map((p) => p.product_id) }),
     }), `Added ${products.length} product${products.length === 1 ? '' : 's'}`);
+
+    const withSale = products.filter((p) => p.has_sale_price);
+    if (!withSale.length) { link(); return; }
+    setConfirming({
+      title: 'Remove discount prices?',
+      message: `${withSale.length === 1 ? `"${withSale[0].product_name}" has` : `${withSale.length} products have`} ` +
+        `a discount price. It will be removed: a product has one discount, the promotion's.`,
+      confirmLabel: 'Add anyway',
+      onConfirm: link,
+    });
   };
 
-  const handleUnlink = (product: LinkedProduct) => {
-    if (!confirm(`Remove "${product.product_name}" from this promotion? It goes back to its regular price.`)) return;
-    run(fetch(`${productsUrl}?shopId=${shopId}&productId=${product.product_id}`, { method: 'DELETE' }),
-      `"${product.product_name}" removed`);
-  };
+  const handleUnlink = (product: LinkedProduct) => setConfirming({
+    title: 'Remove product',
+    message: `Remove "${product.product_name}" from this promotion? It goes back to its regular price.`,
+    confirmLabel: 'Remove',
+    danger: true,
+    onConfirm: () => run(fetch(`${productsUrl}?shopId=${shopId}&productId=${product.product_id}`, { method: 'DELETE' }),
+      `"${product.product_name}" removed`),
+  });
 
   const handleSetDiscount = (product: LinkedProduct, discount: { type: DiscountType; value: number } | null) => {
     run(fetch(productsUrl, {
@@ -111,6 +121,7 @@ export default function PromotionDetailClient({ shopId, shopSlug, promotionId }:
       </div>
 
       <SimpleToast message={message} onClose={() => setMessage(null)} />
+      <ConfirmModal request={confirming} onClose={() => setConfirming(null)} />
 
       <div className="grid md:grid-cols-2 gap-6">
         <div className="bg-white rounded-xl border border-gray-200 p-4">
