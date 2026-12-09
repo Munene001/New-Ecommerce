@@ -15,8 +15,8 @@ Start with README.md, then this file.
   reinventing it. Don't start large refactors or new subsystems here. If a request looks like new
   architecture (migrations tooling, ORM, Docker deploys), ask whether it belongs in the rebuild.
 - **Exceptions are isolated modules meant to port**, such as the NexG catalogue sync (below).
-- **Promotions** are on `feature/promotions` (see the feature log); production needs
-  `sql/2026-12-09_promotions_production.sql` before it reaches `main`.
+- **Promotions** are merged (see the feature log); `sql/2026-12-09_promotions_production.sql`
+  has been applied to production.
 
 ## Stack
 
@@ -214,8 +214,8 @@ tenants through `tenant.affiliate_id`.
   `discountPriceSql`, `effectivePriceSql`): live promotion → its price, else `discount_price`, else
   the price. Used by the order route (which also writes `order_items.promotion_id`), cart, storefront
   products, shop data and POS (`pricing=selling`). An order keeps the price from its creation.
-- Dashboard `promotions` and `promotions/[promotionId]`; API `api/shopowner/promotions` (delete is
-  blocked once it has sales) and `.../[promotionId]/products` (link, own discount, unlink). The
+- Dashboard `promotions` and `promotions/[promotionId]`; API `api/shopowner/promotions` (delete only
+  when off or ended and without sales) and `.../[promotionId]/products` (link, own discount, unlink). The
   form: theme first (`THEME_CHOICES` in `lib/promotions.ts`: Christmas preset, or Custom = one
   colour), name, dates, discount, optional top-bar message; the slug is made by the server.
 - Storefront: `loadLivePromotions` (`lib/promotionsServer.ts`) adds `livePromotions` to the shop
@@ -223,7 +223,7 @@ tenants through `tenant.affiliate_id`.
   theme and the top-bar message. `promotionStrip.tsx`: strip with a looping carousel, live
   countdown, stock labels (`lib/stock.ts`), ✕ hides it for the day. A promotion is a filter
   (`?promotion=<slug>`, "Offers" in the filter panel), not a page. Christmas adds snow, bells and
-  a Santa hat. Only one themed promotion can be live at a time.
+  a Santa hat. Only one promotion can be on at a time (overlapping dates are refused).
 - Schema: `sql/2026-12-09_promotions_discounts.sql` (dev), `sql/2026-12-09_promotions_production.sql`.
 
 ### Sales, reports and analytics

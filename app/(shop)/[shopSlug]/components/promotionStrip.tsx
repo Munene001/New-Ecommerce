@@ -5,7 +5,8 @@
 // (2 on a phone, up to 6 on a wide screen; one card every 4 s; swipeable; short lists are
 // repeated to fill).
 // Tap a product → its page. Tap the header or "View all" → the promotion filter (like a category).
-// Christmas: pine green base, holly red accents, gold details (thin gold frame, swinging bell),
+// Full width (edge to edge). Christmas: pine green base, holly red accents, gold details (thin
+// gold lines above and below, swinging bell),
 // white cards.
 // ✕ hides the strip for the rest of the day (per promotion, in localStorage); choosing the offer
 // in the filter's "Offers" brings it back.
@@ -187,11 +188,12 @@ export default function PromotionStrip({ promotion, shopSlug, onSelect }: Props)
   if (closed) return null;
 
   return (
-    <section aria-label={promotion.name} className="px-4 pt-4 font-[Poppins]">
-      <div className="relative rounded-sm overflow-hidden shadow-sm"
+    <section aria-label={promotion.name} className="pt-4 font-[Poppins]">
+      <div className="relative overflow-hidden shadow-sm"
         style={{
           backgroundColor: palette.bg, color: palette.text,
-          ...(isChristmas ? { boxShadow: `inset 0 0 0 2px ${palette.highlight}` } : {}),
+          // Edge to edge: the gold frame is a line above and below only
+          ...(isChristmas ? { boxShadow: `inset 0 2px 0 ${palette.highlight}, inset 0 -2px 0 ${palette.highlight}` } : {}),
         }}>
         {/* Christmas: candy-cane ribbon along the top */}
         {isChristmas && (

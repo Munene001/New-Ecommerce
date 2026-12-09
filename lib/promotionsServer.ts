@@ -61,7 +61,8 @@ export async function loadLivePromotions(shopId: number): Promise<LivePromotion[
               WHERE p.promotion_id = pr.promotion_id AND p.status = 'published') AS product_count
      FROM promotions pr
      WHERE pr.shop_id = ? AND ${PROMOTION_LIVE_SQL}
-     ORDER BY pr.ends_at ASC`,
+     ORDER BY pr.ends_at ASC
+     LIMIT 1`, // one live promotion at a time (the dashboard refuses overlaps; this is the backstop)
     [shopId]
   );
   if (!promoRows.length) return [];

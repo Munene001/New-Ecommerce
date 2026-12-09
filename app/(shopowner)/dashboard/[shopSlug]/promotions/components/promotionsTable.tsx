@@ -28,6 +28,13 @@ const SkeletonRow = () => (
   </div>
 );
 
+const isOn = (p: Promotion) => p.status === 'active' && p.state !== 'ended';
+const canDelete = (p: Promotion) => !isOn(p) && Number(p.sales_count) === 0;
+const deleteHint = (p: Promotion) =>
+  isOn(p) ? 'Turn it off to delete'
+    : Number(p.sales_count) > 0 ? 'Has sales: it stays for your orders (it does nothing while off)'
+    : 'Delete';
+
 export default function PromotionsTable({ promotions, loading, shopSlug, onEdit, onDelete, onToggle }: Props) {
   return (
     <div className="w-full relative">
@@ -87,8 +94,9 @@ export default function PromotionsTable({ promotions, loading, shopSlug, onEdit,
                       className="text-xs px-3 py-1 rounded border border-black text-black hover:bg-gray-50">Products</Link>
                     <button onClick={() => onEdit(p)}
                       className="text-xs px-3 py-1 rounded border border-black text-black hover:bg-gray-50">Edit</button>
-                    <button onClick={() => onDelete(p)} disabled={p.sales_count > 0}
-                      title={p.sales_count > 0 ? 'Has sales: switch it off instead' : 'Delete'}
+                    {/* Delete: only when off or ended, and without sales (those stay, for the orders) */}
+                    <button onClick={() => onDelete(p)} disabled={!canDelete(p)}
+                      title={deleteHint(p)}
                       className="text-xs px-2 py-1 rounded border border-rose-400 text-rose-600 hover:bg-rose-50 disabled:opacity-40 disabled:cursor-not-allowed">
                       <Icon icon="mdi:delete-outline" className="w-4 h-4" />
                     </button>
