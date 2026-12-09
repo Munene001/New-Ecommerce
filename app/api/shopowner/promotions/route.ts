@@ -7,6 +7,7 @@ import { verifyShopAccess } from '@/lib/role/helper';
 import pool from '@/lib/db';
 import { RowDataPacket, ResultSetHeader } from 'mysql2';
 import { validatePromotion, PromotionInput, PROMOTION_COLUMNS_SQL } from '@/lib/promotions';
+import { NAIROBI_NOW_SQL } from '@/lib/pricing';
 
 interface PromotionRow extends RowDataPacket {
   promotion_id: number;
@@ -57,22 +58,25 @@ function formatRow(row: PromotionRow) {
 
 /**
  * Checks that need the database. Returns an error message or null.
- * - Only one themed promotion may be on at a time (overlapping dates) in a shop.
+ * - Only one promotion may be on at a time in a shop: no two switched-on promotions with
+ *   overlapping dates (ended ones don't count; no start date = from now).
  * - An amount off must be less than the lowest price of every linked product using it.
  */
 async function checkAgainstShop(shopId: number, input: PromotionInput, promotionId: number | null): Promise<string | null> {
-  if (input.status === 'active' && input.theme !== 'none') {
+  if (input.status === 'active') {
     const [rows] = await pool.query<NameRow[]>(
       `SELECT name FROM promotions
-       WHERE shop_id = ? AND status = 'active' AND theme <> 'none'
+       WHERE shop_id = ? AND status = 'active'
          AND promotion_id <> ?
+         AND ends_at > ${NAIROBI_NOW_SQL}
          AND COALESCE(starts_at, '1000-01-01') < ?
-         AND ends_at > COALESCE(?, '1000-01-01')
+         AND ends_at > COALESCE(?, ${NAIROBI_NOW_SQL})
        LIMIT 1`,
       [shopId, promotionId ?? 0, input.endsAt, input.startsAt]
     );
     if (rows.length) {
-      return `"${rows[0].name}" already has a theme on these dates. Only one themed promotion can run at a time.`;
+      return `"${rows[0].name}" is on during these dates. Only one promotion can run at a time: ` +
+        `change the dates, or turn "${rows[0].name}" off first.`;
     }
   }
 
@@ -265,13 +269,19 @@ export async function DELETE(req: NextRequest) {
   try {
     await connection.beginTransaction();
 
-    const [found] = await connection.query<NameRow[]>(
-      'SELECT name FROM promotions WHERE promotion_id = ? AND shop_id = ? FOR UPDATE',
+    const [found] = await connection.query<(NameRow & { switched_on: number })[]>(
+      `SELECT name, (status = 'active' AND ends_at > ${NAIROBI_NOW_SQL}) AS switched_on
+       FROM promotions WHERE promotion_id = ? AND shop_id = ? FOR UPDATE`,
       [idNum, shopId]
     );
     if (!found.length) {
       await connection.rollback();
       return NextResponse.json({ error: 'Promotion not found' }, { status: 404 });
+    }
+    // Only a promotion that is off or has ended can be deleted
+    if (Number(found[0].switched_on) === 1) {
+      await connection.rollback();
+      return NextResponse.json({ error: 'Turn the promotion off before deleting it.' }, { status: 409 });
     }
 
     const [sales] = await connection.query<CountRow[]>(
