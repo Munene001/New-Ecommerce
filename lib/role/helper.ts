@@ -3,6 +3,24 @@ import { createSupabaseServerClient } from '@/lib/supabase-server';
 import pool from '@/lib/db';
 import { RowDataPacket } from 'mysql2';
 
+// Shops an affiliate may reach: those of tenants they referred (tenant.affiliate_id), plus shops
+// given to them in affiliate_shop_access (a temporary workaround while there is no staff role).
+// Both fragments take the affiliate id twice: [affiliateId, affiliateId].
+export const AFFILIATE_SHOP_IDS_SQL = `
+  SELECT s_a.shop_id FROM shops s_a
+  JOIN tenant t_a ON s_a.tenant_id = t_a.tenant_id
+  WHERE t_a.affiliate_id = ?
+  UNION
+  SELECT asa.shop_id FROM affiliate_shop_access asa WHERE asa.affiliate_id = ?`;
+
+// Tenants an affiliate may reach: referred ones, plus the tenants of shops given to them.
+export const AFFILIATE_TENANT_IDS_SQL = `
+  SELECT t_a.tenant_id FROM tenant t_a WHERE t_a.affiliate_id = ?
+  UNION
+  SELECT s_a.tenant_id FROM affiliate_shop_access asa
+  JOIN shops s_a ON s_a.shop_id = asa.shop_id
+  WHERE asa.affiliate_id = ?`;
+
 export function isShopOwnerOrAdmin(role: string | null): boolean {
   return role === 'shop_owner' || role === 'super_admin';
 }
@@ -62,9 +80,8 @@ export async function verifyShopAccess(request: Request, shopId: number) {
     const [affiliateCheck] = await pool.query<RowDataPacket[]>(
       `SELECT 1
        FROM affiliate a
-       JOIN tenant t ON a.affiliate_id = t.affiliate_id
-       JOIN shops s ON t.tenant_id = s.tenant_id
-       WHERE a.user_id = ? AND s.shop_id = ?`,
+       WHERE a.user_id = ?
+         AND ? IN (${AFFILIATE_SHOP_IDS_SQL.replace(/\?/g, 'a.affiliate_id')})`,
       [dbUserId, shopId]
     );
     if (affiliateCheck.length > 0) {
