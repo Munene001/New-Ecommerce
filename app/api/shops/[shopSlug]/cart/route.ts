@@ -2,6 +2,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import pool from '@/lib/db';
 import { RowDataPacket } from 'mysql2';
+import { discountPriceSql, LIVE_PROMO_JOIN_SQL } from '@/lib/pricing';
 
 interface ShopRow extends RowDataPacket {
   shop_id: number;
@@ -81,13 +82,14 @@ export async function POST(
       const placeholders = simpleProductIds.map(() => '?').join(',');
       const [pRows] = await pool.query<SimpleProductRow[]>(
         `SELECT 
-          product_id, 
-          price, 
-          discount_price, 
-          stock_quantity, 
-          status 
-         FROM products 
-         WHERE shop_id = ? AND product_id IN (${placeholders})`,
+          p.product_id, 
+          p.price, 
+          ${discountPriceSql('p.price', 'p.discount_price')} AS discount_price, 
+          p.stock_quantity, 
+          p.status 
+         FROM products p
+         ${LIVE_PROMO_JOIN_SQL}
+         WHERE p.shop_id = ? AND p.product_id IN (${placeholders})`,
         [shopId, ...simpleProductIds]
       );
       simpleProducts = pRows;
@@ -101,11 +103,12 @@ export async function POST(
           pv.variant_id, 
           pv.product_id, 
           pv.price, 
-          pv.discount_price, 
+          ${discountPriceSql('pv.price', 'pv.discount_price')} AS discount_price, 
           pv.stock_quantity, 
           p.status 
          FROM product_variants pv
          JOIN products p ON pv.product_id = p.product_id
+         ${LIVE_PROMO_JOIN_SQL}
          WHERE p.shop_id = ? AND pv.variant_id IN (${placeholders})`,
         [shopId, ...variantIds]
       );

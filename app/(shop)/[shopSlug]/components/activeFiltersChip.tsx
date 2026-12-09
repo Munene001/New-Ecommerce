@@ -12,6 +12,7 @@ interface ActiveFilters {
   } | null;
   sortBy: string;
   inStock: boolean;
+  promotion?: string | null;
 }
 
 interface ActiveFilterChipsProps {
@@ -23,6 +24,9 @@ interface ActiveFilterChipsProps {
   onRemovePriceRange: () => void;
   onRemoveSort: () => void;
   onRemoveInStock: () => void;
+  onRemovePromotion?: () => void;
+  /** Live promotions, to show the chip's name */
+  promotions?: Array<{ slug: string; name: string; theme: string }>;
   onClearAll: () => void;
   secondaryColor: string;
 }
@@ -36,15 +40,21 @@ export default function ActiveFilterChips({
   onRemovePriceRange,
   onRemoveSort,
   onRemoveInStock,
+  onRemovePromotion,
+  promotions = [],
   onClearAll,
   secondaryColor,
 }: ActiveFilterChipsProps) {
+  const promotion = activeFilters.promotion
+    ? promotions.find((p) => p.slug === activeFilters.promotion)
+    : null;
   const hasActiveFilters =
     activeFilters.search ||
     activeFilters.categories.length > 0 ||
     activeFilters.priceRange ||
     activeFilters.sortBy !== "random" ||
-    activeFilters.inStock;
+    activeFilters.inStock ||
+    !!activeFilters.promotion;
 
   if (!hasActiveFilters) return null;
 
@@ -58,6 +68,15 @@ export default function ActiveFilterChips({
   return (
     <div className="mb-4 space-y-2">
       <div className="flex flex-wrap items-center gap-2">
+        {/* Promotion chip */}
+        {activeFilters.promotion && (
+          <FilterChip
+            label={`${promotion?.theme === "christmas" ? "🎄 " : ""}${promotion?.name ?? "Promotion"}`}
+            onRemove={() => onRemovePromotion?.()}
+            color={secondaryColor}
+          />
+        )}
+
         {/* Search chip */}
         {activeFilters.search && (
           <FilterChip

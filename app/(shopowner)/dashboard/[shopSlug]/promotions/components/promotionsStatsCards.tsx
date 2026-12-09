@@ -1,16 +1,16 @@
 'use client';
 
 import DashCard from "@/app/components/ui/dashCard";
-import { Tag, Power, PowerOff, Package } from "lucide-react";
+import { Tag, Zap, CalendarClock, Package } from "lucide-react";
 
-interface Props { total: number; active: number; inactive: number; linkedProducts: number; }
+interface Props { total: number; live: number; scheduled: number; linkedProducts: number; }
 
-export default function PromotionsStatsCards({ total, active, inactive, linkedProducts }: Props) {
+export default function PromotionsStatsCards({ total, live, scheduled, linkedProducts }: Props) {
   const statsData = [
     { title: "Total Promotions", value: total, icon: Tag, subtitle: "All promotions" },
-    { title: "Active", value: active, icon: Power, subtitle: "Currently running" },
-    { title: "Inactive", value: inactive, icon: PowerOff, subtitle: "Paused" },
-    { title: "Linked Products", value: linkedProducts, icon: Package, subtitle: "Across all promos" },
+    { title: "Live", value: live, icon: Zap, subtitle: "Running now" },
+    { title: "Scheduled", value: scheduled, icon: CalendarClock, subtitle: "Starting later" },
+    { title: "Products on Promotion", value: linkedProducts, icon: Package, subtitle: "Live or scheduled" },
   ];
 
   return (

@@ -173,6 +173,7 @@ export function usePOS(): UsePOSReturn {
         shopId: shopId.toString(),
         limit: '500',
         status: 'published',
+        pricing: 'selling', // live promotion prices
       });
       
       const res = await fetch(`/api/shopowner/products?${params}`);

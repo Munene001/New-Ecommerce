@@ -6,6 +6,7 @@ import { useSearchParams, usePathname } from "next/navigation";
 import { X } from "lucide-react";
 import Image from "next/image";
 import ShopHeader from "@/app/components/layout/shopHeader";
+import Snowfall from "@/app/components/layout/snowfall";
 import ShopFooter from "@/app/components/layout/shopFooter";
 import MobileBottomNav from "@/app/components/layout/mobileBottomNav";
 import { ShopFilterProvider, useShopFilter } from "@/context/shopFilterContext";
@@ -33,6 +34,7 @@ interface ShopData {
   secondaryColor: string;
   categories: { id: string; name: string }[];
   maxPrice: number;
+  activeTheme?: "none" | "christmas";
 }
 
 interface ShopLayoutClientProps {
@@ -129,6 +131,7 @@ export default function ShopLayoutClient({
       : null;
   const initialSortBy = (searchParams.get("sortBy") as SortOption) || "random";
   const initialInStock = searchParams.get("inStock") === "true";
+  const initialPromotion = searchParams.get("promotion");
 
   // Check if banner was shown today
   const shouldShowBanner = useCallback(() => {
@@ -214,6 +217,7 @@ export default function ShopLayoutClient({
             initialPriceRange={initialPriceRange}
             initialSortBy={initialSortBy}
             initialInStock={initialInStock}
+            initialPromotion={initialPromotion}
           >
             <div className="min-h-screen flex flex-col  bg-[url('https://paziatech.co.ke/assets/maze-special.svg')] bg-repeat bg-[length:500px_auto]">
               <ShopHeader />
@@ -222,6 +226,7 @@ export default function ShopLayoutClient({
 
               <main className="flex-1">{children}</main>
               <FloatingWhatsApp/>
+              {shopData.activeTheme === "christmas" && <Snowfall />}
 
               <ShopFooter />
               <MobileBottomNav />

@@ -15,7 +15,8 @@ Start with README.md, then this file.
   reinventing it. Don't start large refactors or new subsystems here. If a request looks like new
   architecture (migrations tooling, ORM, Docker deploys), ask whether it belongs in the rebuild.
 - **Exceptions are isolated modules meant to port**, such as the NexG catalogue sync (below).
-- Work in progress, not yet committed: **promotions** (see the feature log).
+- **Promotions** are on `feature/promotions` (see the feature log); production needs
+  `sql/2026-12-09_promotions_production.sql` before it reaches `main`.
 
 ## Stack
 
@@ -71,7 +72,6 @@ API routes are in `app/api/`, split the same way:
 
 - `api/shops/*`: storefront and checkout (public, or the customer's own data): shop data, products,
   cart, orders, payments, customers' orders, reviews and wishlist (`shops/actions`), signup.
-- `api/(shop)/promotions/[slug]`: a public promotion page's data (new, uncommitted).
 - `api/shopowner/*`: the dashboard. Every route here checks access with `verifyShopAccess`, except
   `signup`, `shop-type`, `products/attributes` and `complete-onboarding` (the last checks the
   Supabase user itself).
@@ -203,16 +203,28 @@ tenants through `tenant.affiliate_id`.
 - `dashboard/.../pos` and `lib/hooks/usePos.ts`: in-store sales through the same order route with
   `source: 'pos'` (cash, pos_direct_mpesa, or an M-Pesa STK push).
 
-### Promotions (in progress, uncommitted)
+### Promotions
 
-- Dashboard `promotions` and `promotions/[promotionId]` (stats cards, table, modal, product picker,
-  linked products; `hooks/usePromotions.ts`). Changes to `leftNav.tsx` and the dashboard `layout.tsx`
-  add it to the menu.
-- `api/shopowner/promotions` (GET, POST, PUT, DELETE; `verifyShopAccess`; filtered by `shop_id`).
-  Products join a promotion through `products.promotion_id`. A promotion has `slug`, `starts_at`,
-  `ends_at`, `theme_color` and a banner.
-- `api/(shop)/promotions/[slug]`: the public promotion page's data (the promotion, banner and
-  products).
+- Rules: a product has its own discount price **or** is in one promotion (`products.promotion_id`),
+  never both; linking clears `discount_price` on the product and its variants. Whole product in or
+  out. A promotion has an optional discount (percent or amount off; none = theme only); a linked
+  product may have its own (`products.promo_discount_type/value`), the same for all variants.
+  Dates are Nairobi time, `ends_at` required. Only published products can be added.
+- **Pricing in one place, `lib/pricing.ts`** (TypeScript `priceFor` and the SQL `LIVE_PROMO_JOIN_SQL`,
+  `discountPriceSql`, `effectivePriceSql`): live promotion → its price, else `discount_price`, else
+  the price. Used by the order route (which also writes `order_items.promotion_id`), cart, storefront
+  products, shop data and POS (`pricing=selling`). An order keeps the price from its creation.
+- Dashboard `promotions` and `promotions/[promotionId]`; API `api/shopowner/promotions` (delete is
+  blocked once it has sales) and `.../[promotionId]/products` (link, own discount, unlink). The
+  form: theme first (`THEME_CHOICES` in `lib/promotions.ts`: Christmas preset, or Custom = one
+  colour), name, dates, discount, optional top-bar message; the slug is made by the server.
+- Storefront: `loadLivePromotions` (`lib/promotionsServer.ts`) adds `livePromotions` to the shop
+  data; `applyLiveTheme` (layout, product page and the 5-minute refresh in `ShopContext`) sets the
+  theme and the top-bar message. `promotionStrip.tsx`: strip with a looping carousel, live
+  countdown, stock labels (`lib/stock.ts`), ✕ hides it for the day. A promotion is a filter
+  (`?promotion=<slug>`, "Offers" in the filter panel), not a page. Christmas adds snow, bells and
+  a Santa hat. Only one themed promotion can be live at a time.
+- Schema: `sql/2026-12-09_promotions_discounts.sql` (dev), `sql/2026-12-09_promotions_production.sql`.
 
 ### Sales, reports and analytics
 
@@ -290,8 +302,9 @@ tenants through `tenant.affiliate_id`.
   writes, DDL or data fixes against production. For a schema change, write the SQL (`ALTER TABLE`
   ...) in your reply or a file for the user to apply to both databases; don't run it.
 - **Ask before adding, removing or upgrading any package.** Use pnpm only.
-- **Before saying a change is done, run `pnpm lint` and `pnpm build`** and report the result
-  honestly (with the errors if they fail).
+- **After each step, run the tests, the type-check (`npx tsc --noEmit`) and `pnpm lint`** on the
+  changed files, and report the result honestly (with the errors if they fail). **Run `pnpm build`
+  only when the work is about to be committed for pushing**, not after every step (it takes minutes).
 - Don't change `proxy.ts` cookie handling, the payment callback or the order transaction without
   saying exactly what changes and why. They have had many fix branches (`bug/cookie-handling`,
   `bug/proxy-blocking`, `feature/callback-optimization`).
@@ -309,3 +322,6 @@ tenants through `tenant.affiliate_id`.
 ## Working with the user
 
 - Keep replies brief and direct: the answer first, a few bullets at most.
+- **Work one step at a time.** The user sets the plan and says which step to do. Do only that
+  step, run its checks (tests, lint, build as fits), report whether it succeeded, then stop and
+  wait for the user to say to move to the next step. Never run ahead into later steps.
