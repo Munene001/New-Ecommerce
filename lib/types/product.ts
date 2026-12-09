@@ -59,4 +59,19 @@ export interface Product {
   stock_info: StockInfo;
   in_stock: boolean;
   can_publish: boolean;
+  /**
+   * The product's promotion. Storefront: the live one (id, name, slug, color).
+   * Dashboard: the one it is in, unless ended (with status, dates and whether it is live).
+   */
+  promotion?: {
+    id: number;
+    name: string;
+    slug?: string;
+    color?: string;
+    theme?: 'none' | 'christmas' | null;
+    status?: 'active' | 'inactive';
+    starts_at?: string | null;
+    ends_at?: string;
+    live?: boolean;
+  } | null;
 }

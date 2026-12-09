@@ -16,6 +16,7 @@ interface ShopFilters {
   sortBy: SortOption;
   inStock: boolean;
   seed?: number; // 👈 NEW
+  promotion: string | null; // slug of a live promotion: only its products
 }
 
 interface UseShopProductsProps {
@@ -27,6 +28,7 @@ interface UseShopProductsProps {
   initialPriceRange?: PriceRange;
   initialSortBy?: SortOption;
   initialInStock?: boolean;
+  initialPromotion?: string | null;
 }
 
 // Simple debounce hook
@@ -48,6 +50,7 @@ export function useShopProducts({
   initialPriceRange = null,
   initialSortBy = 'newest',
   initialInStock = false,
+  initialPromotion = null,
 }: UseShopProductsProps) {
   const router = useRouter();
 
@@ -72,6 +75,7 @@ export function useShopProducts({
     sortBy: initialSortBy,
     inStock: initialInStock,
     seed: seed, // 👈 NEW
+    promotion: initialPromotion,
   });
 
   const isFirstRender = useRef(true);
@@ -98,6 +102,7 @@ export function useShopProducts({
     }
     if (filters.sortBy !== 'newest') params.set('sortBy', filters.sortBy);
     if (filters.inStock) params.set('inStock', 'true');
+    if (filters.promotion) params.set('promotion', filters.promotion);
 
     router.replace(`?${params.toString()}`, { scroll: false });
   }, [filters, router]);
@@ -129,6 +134,7 @@ export function useShopProducts({
         params.append('seed', filters.seed.toString());
       }
       if (filters.inStock) params.append('inStock', 'true');
+      if (filters.promotion) params.append('promotion', filters.promotion);
 
       const url = `/api/shops/${shopSlug}/products?${params}`;
       
@@ -186,6 +192,11 @@ export function useShopProducts({
     setFilters(prev => ({ ...prev, inStock: !prev.inStock }));
   };
 
+  // Show only a live promotion's products (null clears it), like a category
+  const setPromotion = useCallback((slug: string | null) => {
+    setFilters(prev => (prev.promotion === slug ? prev : { ...prev, promotion: slug }));
+  }, []);
+
   const clearFilters = async () => {
     setSearchInput('');
     setFilters({
@@ -195,6 +206,7 @@ export function useShopProducts({
       sortBy: 'random',
       inStock: false,
       seed: seed, // 👈 CHANGED: Keep seed on clear
+      promotion: null,
     });
   };
 
@@ -214,6 +226,7 @@ export function useShopProducts({
       sortBy: 'newest',
       inStock: false,
       seed: seed, // 👈 CHANGED: Keep seed on reset
+      promotion: null,
     });
     setHasMore(initialProducts.length < (initialTotalCount || 0));
   };
@@ -232,6 +245,7 @@ export function useShopProducts({
     clearPriceRange,
     setSortBy,
     toggleInStock,
+    setPromotion,
     clearFilters,
     loadMoreProducts,
     resetProducts,

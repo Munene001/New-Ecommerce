@@ -416,6 +416,18 @@ export default function ProductsTable({
                       <div className="font-medium truncate text-gray-900">
                         {product.product_name}
                       </div>
+                      {product.promotion && (
+                        <span
+                          title={`In "${product.promotion.name}"`}
+                          className={`inline-block mt-0.5 px-2 py-0.5 text-xs rounded-full font-medium ${
+                            product.promotion.live
+                              ? "bg-orange-100 text-orange-800"
+                              : "bg-gray-100 text-gray-600"
+                          }`}
+                        >
+                          Promo{product.promotion.live ? "" : " · not live"}
+                        </span>
+                      )}
                       {product.product_type === "variable" && (
                         <div className="text-xs text-gray-500 truncate">
                           {getVariantCount(product)} variant

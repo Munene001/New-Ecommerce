@@ -20,6 +20,7 @@ import SimpleToast from "@/app/components/ui/simpleToast";
 
 export default function UpdateProductPage() {
   const {
+    promotion,
     activeIndex,
     setActiveIndex,
     sections,
@@ -321,6 +322,7 @@ export default function UpdateProductPage() {
             errors={errors}
              duplicatePricing={formData.duplicatePricing}
   toggleDuplicatePricing={toggleDuplicatePricing}
+            promotion={promotion}
           />
         </div>
         <div style={{ display: activeIndex === 2 ? 'block' : 'none' }}>

@@ -3,6 +3,8 @@ import { NextRequest, NextResponse } from "next/server";
 import pool from "@/lib/db";
 import { RowDataPacket } from "mysql2";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
+import { effectivePriceSql, LIVE_PROMO_JOIN_SQL } from "@/lib/pricing";
+import { loadLivePromotions } from "@/lib/promotionsServer";
 
 interface Category {
   id: string;
@@ -81,15 +83,16 @@ export async function GET(
       (
         SELECT MAX(
           CASE 
-            WHEN p.product_type = 'simple' THEN COALESCE(p.discount_price, p.price)
+            WHEN p.product_type = 'simple' THEN ${effectivePriceSql('p.price', 'p.discount_price')}
             WHEN p.product_type = 'variable' THEN (
-              SELECT MAX(COALESCE(pv.discount_price, pv.price))
+              SELECT MAX(${effectivePriceSql('pv.price', 'pv.discount_price')})
               FROM product_variants pv
               WHERE pv.product_id = p.product_id
             )
           END
         )
         FROM products p
+        ${LIVE_PROMO_JOIN_SQL}
         WHERE p.shop_id = s.shop_id AND p.status = 'published'
       ) as max_price,
       
@@ -184,6 +187,9 @@ export async function GET(
         : shop.categories
       : [];
 
+    // Live promotions (promotion cards, filter, festive theme), ending soonest first
+    const livePromotions = await loadLivePromotions(shop.shop_id);
+
     // Return complete shop data with ownership info and tenant status
     return NextResponse.json({
       shopId: shop.shop_id,
@@ -207,6 +213,7 @@ export async function GET(
       maxPrice: shop.max_price || 150000,
       categories,
       banner,
+      livePromotions,
       
       isAuthenticated,
       isOwner,

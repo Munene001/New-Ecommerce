@@ -18,6 +18,7 @@ import NavIcon from "../ui/navIcon";
 import { ShopFilterContext } from "@/context/shopFilterContext";
 import Link from "next/link";
 import HeaderMessage from "./headerMessage";
+import SantaHat from "./santaHat";
 import SearchBar from "../ui/searchBar";
 import { useCart } from "@/context/shopCartContext";
 import { useAuth } from "@/context/authcontext";
@@ -48,6 +49,7 @@ const CartIcon = ({ cartIcon }: { cartIcon?: string }) => {
 
 export default function ShopHeader() {
   const { shop } = useShop();
+  const isChristmas = shop?.activeTheme === "christmas";
   const router = useRouter();
   const searchParams = useSearchParams();
   const filterContext = useContext(ShopFilterContext);
@@ -151,6 +153,9 @@ export default function ShopHeader() {
         <HeaderMessage
           message={shop?.headerMessage || ""}
           secondaryColor={shop?.secondaryColor || "#000"}
+          icon={isChristmas ? "🎄" : undefined}
+          accentColor={shop?.themeAccent}
+          bells={isChristmas}
         />
 
         {/* Main Header - Desktop & Mobile Base */}
@@ -175,9 +180,10 @@ export default function ShopHeader() {
               {/* Shop Name/Title - Center section */}
               <div className="w-1/3 flex text-center justify-center">
                 <span
-                  className="text-[40px] leading-[65px] font-medium"
+                  className="text-[40px] leading-[65px] font-medium relative inline-block"
                   style={{ color: shop?.primaryColor }}
                 >
+                  {isChristmas && <SantaHat size={34} />}
                   {shop?.shopName}
                 </span>
               </div>
@@ -271,9 +277,10 @@ export default function ShopHeader() {
               </button>
 
               <span
-                className="text-3xl font-bold flex text-center"
+                className="text-3xl font-bold flex text-center relative"
                 style={{ color: shop?.primaryColor }}
               >
+                {isChristmas && <SantaHat size={26} />}
                 {shop?.shopName}
               </span>
 

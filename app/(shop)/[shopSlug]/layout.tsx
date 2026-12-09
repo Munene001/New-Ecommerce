@@ -2,6 +2,7 @@
 import type { Metadata } from "next";
 import { ShopProvider } from "../ShopContext";
 import ShopLayoutClient from "./components/shopLayoutClient";
+import { applyLiveTheme } from "@/lib/promotions";
 
 // Server function to fetch shop data
 async function getShopData(slug: string) {
@@ -123,7 +124,9 @@ export default async function ShopLayout({
   params: Promise<{ shopSlug: string }>;
 }) {
   const { shopSlug } = await params;
-  const shopData = await getShopData(shopSlug);
+  const rawShopData = await getShopData(shopSlug);
+  // A live themed promotion (e.g. Christmas) restyles the strip and colours from here
+  const shopData = rawShopData ? applyLiveTheme(rawShopData) : null;
   
   const isExpired = shopData?.tenantStatus === 'expired';
   const isSuspended = shopData?.tenantStatus === 'suspended';
