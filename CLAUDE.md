@@ -298,6 +298,15 @@ tenants through `tenant.affiliate_id`.
 
 ## Hard rules
 
+- **Ask before anything that reaches the server.** Local terminal commands on the user's machine
+  are fine without asking (editing files, tests, lint, type-check, local dev servers, local
+  `curl`), as long as the other rules here allow them (no push, ask before packages, build only
+  before a push). But any command that touches the production server needs the user's yes first:
+  `ssh`/`scp` to `myserver`, anything run on it, deploys, and **every database query through the
+  tunnel** (dev or production, reads included). Say what it does and why, then wait. A request
+  like "next step" is not that permission.
+- **Never write to any database without the user's explicit yes for that write**, even the dev
+  database. Show the exact SQL (and which database) first.
 - **Never touch the production database.** Use only the dev database through the tunnel. Never run
   writes, DDL or data fixes against production. For a schema change, write the SQL (`ALTER TABLE`
   ...) in your reply or a file for the user to apply to both databases; don't run it.

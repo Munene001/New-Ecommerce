@@ -24,6 +24,8 @@ type AuthContextType = {
   profile: UserProfile | null;
   isAuthenticated: boolean;
   loading: boolean;
+  // Signed in with Supabase but no MySQL users row yet (sign-up not finished).
+  accountMissing: boolean;
   setUserProfile: (profile: UserProfile) => void;
   logout: () => Promise<void>;
 };
@@ -37,6 +39,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<SupabaseUser | null>(null);
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState(true);
+  const [accountMissing, setAccountMissing] = useState(false);
   const fetchingProfile = useRef(false);
 
   // Server route reads the session cookie, so userId isn't sent.
@@ -54,12 +57,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (response.status === 401) {
         setUser(null);
         setProfile(null);
+        setAccountMissing(false);
+        return;
+      }
+
+      // Supabase session exists but the users row was never created.
+      if (response.status === 404) {
+        setProfile(null);
+        setAccountMissing(true);
         return;
       }
 
       const data = await response.json();
 
       if (data.success) {
+        setAccountMissing(false);
         setProfile({
           fullName: data.fullName,
           phone: data.phone,
@@ -87,6 +99,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (error || !user) {
         setUser(null);
         setProfile(null);
+        setAccountMissing(false);
       } else {
         setUser(user);
         await fetchUserProfile(user.id);
@@ -110,6 +123,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         await fetchUserProfile(session.user.id);
       } else {
         setProfile(null);
+        setAccountMissing(false);
       }
     });
 
@@ -127,6 +141,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     profile,
     isAuthenticated: !!user,
     loading,
+    accountMissing,
     setUserProfile: setProfile,
     logout,
   };

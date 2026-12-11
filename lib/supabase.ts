@@ -1,11 +1,11 @@
 // lib/supabase/client.ts
 import { createBrowserClient } from '@supabase/ssr'
 import type { CookieOptions } from '@supabase/ssr'
+import { cookieDomainFor } from '@/lib/auth/cookieDomain'
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!
 const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
 const isProduction = process.env.NODE_ENV === 'production'
-const COOKIE_DOMAIN = process.env.COOKIE_DOMAIN || '.paziatech.co.ke'
 
 type SameSiteValue = 'Lax' | 'Strict' | 'None'
 
@@ -37,8 +37,12 @@ function buildCookieString(
 
   parts.push(`Path=${options.path ?? '/'}`)
 
-  if (isProduction) {
-    parts.push(`Domain=${COOKIE_DOMAIN}`)
+  // .paziatech.co.ke on PaziaTech hosts (as before); host-only on a custom domain.
+  const domain = cookieDomainFor(
+    typeof window !== 'undefined' ? window.location.host : undefined
+  )
+  if (domain) {
+    parts.push(`Domain=${domain}`)
   }
 
   if (isRemoval) {

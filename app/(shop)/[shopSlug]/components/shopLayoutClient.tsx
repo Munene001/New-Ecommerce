@@ -15,6 +15,7 @@ import { ToastProvider } from "@/context/toastContext";
 import { CartProvider } from "@/context/shopCartContext";
 import { RecentlyViewedProvider } from "@/context/recentlyViewed";
 import FloatingWhatsApp from "@/app/components/layout/floatingWhatsapp";
+import FinishAccountGuard from "./finishAccountGuard";
 
 type SortOption = "newest" | "oldest" | "price_low" | "price_high" | "random";
 
@@ -206,6 +207,7 @@ export default function ShopLayoutClient({
 
   return (
     <RecentlyViewedProvider>
+      <FinishAccountGuard />
       <ToastProvider>
         <CartProvider>
           <ShopFilterProvider

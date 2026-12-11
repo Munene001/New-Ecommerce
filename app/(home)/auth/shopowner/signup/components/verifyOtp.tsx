@@ -70,10 +70,38 @@ export default function VerifyOTP({
         if (userType === "shop_owner") {
           router.push("/shopType");
         } else {
-          const redirectTo = data.redirect || "/";
-          router.push(
-            `/auth/login?verified=true&redirect=${encodeURIComponent(redirectTo)}`,
-          );
+          // Only local paths: never send the customer to another site.
+          const requested: unknown = data.redirect;
+          const redirectTo =
+            typeof requested === "string" &&
+            requested.startsWith("/") &&
+            !requested.startsWith("//")
+              ? requested
+              : "/";
+
+          // Verifying the code signs the customer in (the server sets the
+          // session cookie). If the session is there, go straight back with a
+          // full page load so the auth context reads it; otherwise fall back
+          // to the login page as before.
+          let signedIn = false;
+          try {
+            const infoRes = await fetch("/api/auth/user-info", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+            });
+            const info = await infoRes.json();
+            signedIn = Boolean(info?.success);
+          } catch {
+            signedIn = false;
+          }
+
+          if (signedIn) {
+            window.location.assign(redirectTo);
+          } else {
+            router.push(
+              `/auth/login?verified=true&redirect=${encodeURIComponent(redirectTo)}`,
+            );
+          }
         }
       } else {
         setMessage({

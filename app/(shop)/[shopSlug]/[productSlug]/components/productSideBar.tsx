@@ -177,7 +177,7 @@ export default function ProductSidebar({
 
   const handleToggleWishlist = async () => {
     if (!isAuthenticated) {
-      window.location.href = `/auth/login?redirect=/${shopSlug}/${product.product_slug}`;
+      window.location.href = `/auth/login?context=customer&redirect=/${shopSlug}/${product.product_slug}`;
       return;
     }
 

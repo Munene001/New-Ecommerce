@@ -321,7 +321,7 @@ export function KopokopoPayment({
     const paymentPage = `${pathname}?order_id=${orderId}&status=success`;
     sessionStorage.setItem('payment_page_after_signin', paymentPage);
 
-    router.push(`/auth/login?redirect=${encodeURIComponent(profileUrl)}`);
+    router.push(`/auth/login?context=customer&redirect=${encodeURIComponent(profileUrl)}`);
   };
 
   const handlePhoneChange = (value: string) => {

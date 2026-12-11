@@ -192,7 +192,12 @@ export default function CustomerSignupForm({ onSuccess, redirect }: SignupFormPr
       <div className="mt-8 text-center">
         <p className="text-gray-400">
           Already have an account?{" "}
-          <Link href="/auth/login" className="text-three font-medium hover:underline">Sign in here</Link>
+          <Link
+            href={`/auth/login?context=customer${redirect ? `&redirect=${encodeURIComponent(redirect)}` : ""}`}
+            className="text-three font-medium hover:underline"
+          >
+            Sign in here
+          </Link>
         </p>
       </div>
     </>
