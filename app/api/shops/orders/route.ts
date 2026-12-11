@@ -5,6 +5,7 @@ import { RowDataPacket, ResultSetHeader } from 'mysql2';
 import { sendBuyerOrderEmail, sendSellerOrderEmail } from '@/lib/email/ordermail';
 import jwt from 'jsonwebtoken';
 import { priceFor, LIVE_PROMO_COLUMNS_SQL, LIVE_PROMO_JOIN_SQL, LivePromotionFields, PriceResult } from '@/lib/pricing';
+import { getOnlinePaymentOptions } from '@/lib/payments/onlinePaymentOptions';
 
 interface OrderItem {
   product_id: number;
@@ -263,6 +264,32 @@ export async function POST(request: NextRequest) {
   for (const item of items) {
     if (item.quantity <= 0) {
       return NextResponse.json({ error: 'Quantity must be greater than 0' }, { status: 400 });
+    }
+  }
+
+  // Online orders: refuse a payment method the shop can't take (e.g. M-Pesa
+  // with no M-Pesa details saved), so no order is created that can't be paid.
+  // Checked before the transaction; POS sales are not affected.
+  if (source === 'online') {
+    try {
+      const options = await getOnlinePaymentOptions(Number(body.shop_id));
+      const accepted =
+        (payment_method === 'mpesa' && options.mpesaEnabled) ||
+        (payment_method === 'cash_on_delivery' && options.codEnabled);
+      if (!accepted) {
+        return NextResponse.json(
+          {
+            error:
+              options.mpesaEnabled || options.codEnabled
+                ? 'This payment method is not available for this shop. Please choose another.'
+                : "This shop isn't accepting orders right now.",
+          },
+          { status: 400 }
+        );
+      }
+    } catch (err) {
+      console.error('[Orders] Payment options check failed:', err);
+      return NextResponse.json({ error: 'Could not check payment options. Please try again.' }, { status: 500 });
     }
   }
 
