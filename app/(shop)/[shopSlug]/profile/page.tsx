@@ -124,15 +124,18 @@ export default function Profile() {
 
   // Fetch orders - only for customers
   useEffect(() => {
-    if (isAuthenticated && profile && profile.role === "customer") {
-      fetchOrders();
+    if (isAuthenticated && profile && profile.role === "customer" && shop?.shopSlug) {
+      fetchOrders(shop.shopSlug);
     }
-  }, [isAuthenticated, profile]);
+  }, [isAuthenticated, profile, shop?.shopSlug]);
 
-  const fetchOrders = async () => {
+  // Only this shop's orders, not the customer's orders from other shops.
+  const fetchOrders = async (shopSlug: string) => {
     setIsLoadingOrders(true);
     try {
-      const response = await fetch("/api/shops/customers/orders");
+      const response = await fetch(
+        `/api/shops/customers/orders?shopSlug=${encodeURIComponent(shopSlug)}`,
+      );
       const data = await response.json();
       if (data.success) {
         setOrders(data.orders);
