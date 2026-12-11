@@ -4,6 +4,12 @@ on:
   push:
     branches: [main]
 
+# One deploy at a time: a push while a deploy runs waits for it to finish
+# instead of building into the same ~/production/.next at the same time.
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
 jobs:
   deploy-production:
     runs-on: ubuntu-latest
@@ -34,6 +40,7 @@ jobs:
               --name "pazia-production" \
               --node-args="--max-old-space-size=2048" \
               --max-memory-restart 2G \
+              --time \
               -- start -p 3000
             
             pm2 save

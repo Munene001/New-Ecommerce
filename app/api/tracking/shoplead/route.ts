@@ -2,6 +2,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import pool from "@/lib/db";
 import { randomUUID } from "crypto";
+import { clientIpFrom } from "@/lib/clientIp";
 
 export async function POST(request: NextRequest) {
     try {
@@ -19,7 +20,7 @@ export async function POST(request: NextRequest) {
             session_id = randomUUID();
         }
         
-        const ip_address = request.headers.get('x-forwarded-for') || null;
+        const ip_address = clientIpFrom(request.headers);
         const referrer_url = request.headers.get('referer') || null;
         
         const response = NextResponse.json({ success: true });
