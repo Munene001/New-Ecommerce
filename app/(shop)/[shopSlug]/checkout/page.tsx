@@ -39,6 +39,10 @@ export default function CheckoutPage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [codEnabled, setCodEnabled] = useState(true);
   const [mpesaEnabled, setMpesaEnabled] = useState(false);
+  // "loading" until the shop's payment settings arrive; "error" if they can't be read.
+  const [paymentSettingsStatus, setPaymentSettingsStatus] = useState<
+    "loading" | "ready" | "error"
+  >("loading");
   const [hasTrackedPageView, setHasTrackedPageView] = useState(false);
 
   // Delivery state
@@ -73,17 +77,20 @@ export default function CheckoutPage() {
         const result = await response.json();
 
         if (result.success) {
-          setCodEnabled(result.data.cod_enabled);
-          setMpesaEnabled(result.data.has_any_mpesa_config);
-
-          if (result.data.has_any_mpesa_config) {
-            setPaymentMethod("mpesa");
-          } else if (result.data.cod_enabled) {
-            setPaymentMethod("cod");
-          }
+          // /api/shops/payments answers has_mpesa: true only when the active
+          // M-Pesa method has its details saved (paybill/till, STK, KopoKopo).
+          const hasMpesa = result.data.has_mpesa === true;
+          const hasCod = result.data.cod_enabled === true;
+          setMpesaEnabled(hasMpesa);
+          setCodEnabled(hasCod);
+          setPaymentMethod(hasMpesa ? "mpesa" : "cod");
+          setPaymentSettingsStatus("ready");
+        } else {
+          setPaymentSettingsStatus("error");
         }
       } catch (error) {
         console.error("Failed to fetch payment settings:", error);
+        setPaymentSettingsStatus("error");
       }
     };
 
@@ -154,7 +161,30 @@ export default function CheckoutPage() {
     setDeliveryFee(tier.fee);
   };
 
+  const noPaymentMethod =
+    paymentSettingsStatus === "ready" && !mpesaEnabled && !codEnabled;
+
   const handlePlaceOrder = async () => {
+    if (paymentSettingsStatus === "loading") {
+      showToast("Loading payment options, please try again in a moment", "error");
+      return;
+    }
+    if (paymentSettingsStatus === "error") {
+      showToast("Couldn't load payment options. Please refresh the page.", "error");
+      return;
+    }
+    if (noPaymentMethod) {
+      showToast("This shop isn't accepting orders right now", "error");
+      return;
+    }
+    if (
+      (paymentMethod === "mpesa" && !mpesaEnabled) ||
+      (paymentMethod === "cod" && !codEnabled)
+    ) {
+      showToast("Please choose a payment method", "error");
+      return;
+    }
+
     if (
       !formData.fullName ||
       !formData.email ||
@@ -280,6 +310,16 @@ export default function CheckoutPage() {
                   Sign In
                 </Link>
               </div>
+            </div>
+          )}
+
+          {(noPaymentMethod || paymentSettingsStatus === "error") && (
+            <div className="bg-red-50 border-l-4 border-red-500 p-4 mb-6 rounded-r-lg">
+              <p className="text-sm text-red-800">
+                {noPaymentMethod
+                  ? "This shop isn't accepting orders right now. Please contact the shop."
+                  : "Couldn't load payment options. Please refresh the page."}
+              </p>
             </div>
           )}
 
