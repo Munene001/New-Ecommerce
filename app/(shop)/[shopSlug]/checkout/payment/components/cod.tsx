@@ -47,7 +47,7 @@ export function CODPayment({ orderId, orderNumber, onPaymentSuccess }: CODPaymen
     const paymentPage = `${pathname}?order_id=${safeOrderId}&status=success`;
     sessionStorage.setItem('payment_page_after_signin', paymentPage);
 
-    router.push(`/auth/login?redirect=${encodeURIComponent(profileUrl)}`);
+    router.push(`/auth/login?context=customer&redirect=${encodeURIComponent(profileUrl)}`);
   };
 
   return (

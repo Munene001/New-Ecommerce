@@ -204,6 +204,7 @@ function LoginFormContent() {
         </p>
 
         <GoogleSignIn
+          userType={context === "customer" ? "customer" : "shop_owner"}
           fullWidth={true}
           onError={(error) => setError(error)}
           redirectUrl={redirectParam || undefined}

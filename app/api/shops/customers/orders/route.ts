@@ -52,6 +52,15 @@ export async function GET(request: NextRequest) {
     const userId = userRows[0].user_id;
     const userEmail = user.email.toLowerCase().trim();
 
+    // Only the orders placed in the shop the customer is browsing.
+    const shopSlug = request.nextUrl.searchParams.get('shopSlug')?.trim();
+    if (!shopSlug) {
+      return NextResponse.json(
+        { success: false, error: 'shopSlug is required' },
+        { status: 400 }
+      );
+    }
+
     // ✅ AUTO-CLAIM: Link any guest orders matching this user's email
     await pool.query(
       `UPDATE orders 
@@ -82,9 +91,10 @@ export async function GET(request: NextRequest) {
         o.customer_id
       FROM orders o
       INNER JOIN shops s ON o.shop_id = s.shop_id
-      WHERE o.customer_id = ? OR LOWER(TRIM(o.customer_email)) = ?
+      WHERE (o.customer_id = ? OR LOWER(TRIM(o.customer_email)) = ?)
+        AND s.shop_slug = ?
       ORDER BY o.created_at DESC`,
-      [userId, userEmail]
+      [userId, userEmail, shopSlug]
     );
 
     // Convert numeric values to Number

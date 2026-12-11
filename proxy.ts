@@ -3,11 +3,11 @@ import type { NextRequest } from 'next/server';
 import { createServerClient } from '@supabase/ssr';
 import pool from '@/lib/db';
 import { RowDataPacket } from 'mysql2';
+import { cookieDomainFor } from '@/lib/auth/cookieDomain';
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
 const isProduction = process.env.NODE_ENV === 'production';
-const COOKIE_DOMAIN = process.env.COOKIE_DOMAIN || '.paziatech.co.ke';
 
 const excludedSubdomains = new Set(['www', 'staging', 'mail', 'admin', 'support']);
 
@@ -81,6 +81,8 @@ export async function proxy(request: NextRequest) {
 
     // 2. INITIALIZE RESPONSE & REFRESH SUPABASE SESSION
     let response = NextResponse.next({ request });
+    // .paziatech.co.ke on PaziaTech hosts (as before); host-only on a custom domain.
+    const cookieDomain = cookieDomainFor(request.headers.get('host'));
 
     const supabase = createServerClient(supabaseUrl, supabaseAnonKey, {
       cookies: {
@@ -95,7 +97,7 @@ export async function proxy(request: NextRequest) {
               name,
               value,
               ...options,
-              domain: isProduction ? COOKIE_DOMAIN : undefined,
+              domain: cookieDomain,
               secure: isProduction,
               sameSite: 'lax',
               path: '/',
@@ -137,9 +139,16 @@ export async function proxy(request: NextRequest) {
 
     const { slugs, domainToSlugMap, slugToDomainMap } = await getCachedShopData();
 
+    // Platform auth pages (/auth/*) live outside the storefront. On a shop's
+    // host they are served as they are, not rewritten to /<slug>/auth/...
+    // (which does not exist and answered 404).
+    const isAuthPath = pathname === '/auth' || pathname.startsWith('/auth/');
+
     // Custom Domain Routing
     const customDomainShopSlug = domainToSlugMap.get(hostname);
     if (customDomainShopSlug) {
+      if (isAuthPath) return response;
+
       const slugPrefix = `/${customDomainShopSlug}`;
 
       if (pathname.startsWith(slugPrefix)) {
@@ -174,6 +183,8 @@ export async function proxy(request: NextRequest) {
       }
 
       if (slugs.has(subdomain)) {
+        if (isAuthPath) return response;
+
         const slugPrefix = `/${subdomain}`;
 
         if (pathname.startsWith(slugPrefix)) {
