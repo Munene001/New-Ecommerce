@@ -115,10 +115,12 @@ export default function Profile() {
 
   // Redirect non-authenticated users to login
   useEffect(() => {
-    if (!loading && !isAuthenticated) {
-      router.push("/auth/login?redirect=/profile");
+    if (!loading && !isAuthenticated && shop?.shopSlug) {
+      router.push(
+        `/auth/login?context=customer&redirect=${encodeURIComponent(`/${shop.shopSlug}/profile`)}`,
+      );
     }
-  }, [loading, isAuthenticated, router]);
+  }, [loading, isAuthenticated, router, shop?.shopSlug]);
 
   // Fetch orders - only for customers
   useEffect(() => {

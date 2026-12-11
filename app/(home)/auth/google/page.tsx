@@ -17,6 +17,7 @@ export default function AuthCallbackPage() {
 
   const [businessName, setBusinessName] = useState("");
   const [phoneNumber, setPhoneNumber] = useState("+254");
+  const [phoneTouched, setPhoneTouched] = useState(false);
   const [user, setUser] = useState<any>(null);
   const [needsBusinessName, setNeedsBusinessName] = useState(false);
   const [needsPhoneNumber, setNeedsPhoneNumber] = useState(false);
@@ -73,9 +74,13 @@ export default function AuthCallbackPage() {
           },
         };
 
-        let userType = sessionStorage.getItem(
-          "oauth_user_type",
-        ) as UserType | null;
+        // sessionStorage is set by the Google button; ?type=customer is used
+        // when a customer is sent back here to finish a half-made sign-up.
+        const typeParam = new URLSearchParams(window.location.search).get(
+          "type",
+        );
+        let userType = (sessionStorage.getItem("oauth_user_type") ||
+          typeParam) as UserType | null;
 
         if (
           !userType ||
@@ -200,6 +205,23 @@ export default function AuthCallbackPage() {
     createAccount(user, "shop_owner", { business_name: businessName });
   };
 
+  // Leave without finishing: sign out so the shop doesn't keep sending the
+  // customer back here, and return to where they came from.
+  const handleCancelSignup = async () => {
+    const storedRedirect = sessionStorage.getItem("oauthRedirectUrl");
+    sessionStorage.removeItem("oauthRedirectUrl");
+    try {
+      await createSupabaseBrowserClient().auth.signOut();
+    } catch (err) {
+      console.error("Sign out error:", err);
+    }
+    window.location.assign(
+      storedRedirect && storedRedirect.startsWith("/") && !storedRedirect.startsWith("//")
+        ? storedRedirect
+        : "/",
+    );
+  };
+
   const handlePhoneSubmit = () => {
     const digits = phoneNumber.replace(/\D/g, "");
     if (digits.length < 9) {
@@ -282,11 +304,14 @@ export default function AuthCallbackPage() {
               international
               defaultCountry="KE"
               value={phoneNumber}
-              onChange={(value) => setPhoneNumber(value || "+254")}
+              onChange={(value) => {
+                setPhoneTouched(true);
+                setPhoneNumber(value || "+254");
+              }}
               placeholder="+254XXXXXXXXX"
               className="bg-transparent"
             />
-            {phoneNumber.length < 9 && (
+            {phoneTouched && phoneNumber.length < 9 && (
               <p className="mt-1 text-sm text-red-400">
                 Please enter a valid phone number (at least 9 digits)
               </p>
@@ -301,6 +326,14 @@ export default function AuthCallbackPage() {
           >
             Continue
           </Button>
+
+          <button
+            type="button"
+            onClick={handleCancelSignup}
+            className="w-full mt-4 text-sm text-white/80 hover:underline"
+          >
+            Cancel and sign out
+          </button>
         </div>
       </div>
     );

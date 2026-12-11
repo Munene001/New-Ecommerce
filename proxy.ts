@@ -137,9 +137,16 @@ export async function proxy(request: NextRequest) {
 
     const { slugs, domainToSlugMap, slugToDomainMap } = await getCachedShopData();
 
+    // Platform auth pages (/auth/*) live outside the storefront. On a shop's
+    // host they are served as they are, not rewritten to /<slug>/auth/...
+    // (which does not exist and answered 404).
+    const isAuthPath = pathname === '/auth' || pathname.startsWith('/auth/');
+
     // Custom Domain Routing
     const customDomainShopSlug = domainToSlugMap.get(hostname);
     if (customDomainShopSlug) {
+      if (isAuthPath) return response;
+
       const slugPrefix = `/${customDomainShopSlug}`;
 
       if (pathname.startsWith(slugPrefix)) {
@@ -174,6 +181,8 @@ export async function proxy(request: NextRequest) {
       }
 
       if (slugs.has(subdomain)) {
+        if (isAuthPath) return response;
+
         const slugPrefix = `/${subdomain}`;
 
         if (pathname.startsWith(slugPrefix)) {

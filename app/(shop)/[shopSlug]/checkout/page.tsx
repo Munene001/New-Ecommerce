@@ -274,7 +274,7 @@ export default function CheckoutPage() {
                   </p>
                 </div>
                 <Link
-                  href={`/auth/login?redirect=/${shop?.shopSlug}/checkout`}
+                  href={`/auth/login?context=customer&redirect=/${shop?.shopSlug}/checkout`}
                   className="px-4 py-2 bg-black text-white text-sm font-medium rounded-lg hover:bg-blue-700 transition-colors"
                 >
                   Sign In

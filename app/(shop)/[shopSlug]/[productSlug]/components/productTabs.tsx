@@ -381,7 +381,7 @@ export default function ProductTabs({
                 ) : (
                   <Button
                     onClick={() =>
-                      (window.location.href = `/auth/login?redirect=/${shopSlug}/${productSlug}`)
+                      (window.location.href = `/auth/login?context=customer&redirect=/${shopSlug}/${productSlug}`)
                     }
                     className="w-full md:w-auto"
                   >
