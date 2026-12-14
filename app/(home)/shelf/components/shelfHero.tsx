@@ -60,7 +60,7 @@ const paymentPoints = [
   {
     icon: HandCoins,
     title: "KSh 450 per vendor a month",
-    text: "Each vendor pays KSh 450 a month for their own online shop, about KSh 15 a day. You collect it together with the shelf rent.",
+    text: "Each vendor pays KSh 450 a month for their own online shop, about KSh 15 a day. They pay us directly by M-Pesa, so you have nothing to collect.",
   },
   {
     icon: Wallet,
@@ -153,8 +153,7 @@ export default function ShelfHero() {
           <div className="rounded-2xl border border-orange-500/40 bg-white/5 p-6 md:p-8">
             <h2 className="text-2xl md:text-3xl font-bold text-white mb-2">Who pays? Your vendors.</h2>
             <p className="text-gray-300 mb-6 max-w-3xl">
-              Your own dashboard is free if you have up to 10 vendors on your shelves. If you have
-              more than 10, you pay a small monthly fee for it.
+              Your own dashboard is free, however many vendors you have on your shelves.
             </p>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               {paymentPoints.map(({ icon: Icon, title, text }) => (
