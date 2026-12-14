@@ -6,7 +6,7 @@ import { ToastProvider } from "@/context/toastContext";
 import * as React from 'react'
 import { useState, useEffect, useRef } from 'react'
 import { usePathname, useRouter } from "next/navigation";
-import { LayoutDashboard, Users, Store, ChartNoAxesCombined, Settings, Shield, LogOut } from "lucide-react";
+import { LayoutDashboard, Users, Store, ChartNoAxesCombined, Settings, Shield, LogOut, ClipboardList } from "lucide-react";
 
 // Admin nav items
 const adminNavItems = [
@@ -36,6 +36,11 @@ const adminNavItems = [
     icon: ChartNoAxesCombined
   },
   {
+    href: "/view/prospects",
+    title: "Prospects",
+    icon: ClipboardList
+  },
+  {
     href: "/view/settings",
     title: "Settings",
     icon: Settings
@@ -60,6 +65,7 @@ function AdminContent({ children }: { children: React.ReactNode }) {
     if (path.includes('/tenants')) return 'Tenants';
     if (path.includes('/shops')) return 'Shops';
     if (path.includes('/analytics')) return 'Analytics';
+    if (path.includes('/prospects')) return 'Prospects';
     if (path.includes('/settings')) return 'Settings';
      if (path.includes('/affiliates')) return 'Affiliates';
     if (path.includes('/permissions')) return 'Permissions';
