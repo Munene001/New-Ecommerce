@@ -26,7 +26,13 @@ jobs:
             [ -s "$NVM_DIR/nvm.sh" ] && \. "$NVM_DIR/nvm.sh"
             
             export PATH=$PATH:$HOME/.local/share/pnpm:$HOME/.pnpm-global/bin
-            
+
+            # Stop at the first failing command so a failed fetch, install or build
+            # fails the job (red in GitHub) and never restarts pm2. Without this the
+            # job reported the exit code of `pm2 save` only. Set after loading nvm,
+            # whose script can return non-zero harmlessly.
+            set -e
+
             cd ~/production
             git fetch origin main && git reset --hard origin/main
             pnpm install --frozen-lockfile
