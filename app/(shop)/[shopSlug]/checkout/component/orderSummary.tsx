@@ -150,7 +150,7 @@ export default function OrderSummary({
               </div>
               
               <div className="flex-1 min-w-0">
-                <p className="font-medium text-black text-sm truncate">{item.product_name}</p>
+                <p title={item.product_name} className="font-medium text-black text-sm line-clamp-2 break-words">{item.product_name}</p>
                 {item.variant_name && (
                   <p className="text-xs text-gray-500 truncate">{item.variant_name}</p>
                 )}

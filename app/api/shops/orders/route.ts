@@ -4,8 +4,9 @@ import pool from '@/lib/db';
 import { RowDataPacket, ResultSetHeader } from 'mysql2';
 import { sendBuyerOrderEmail, sendSellerOrderEmail } from '@/lib/email/ordermail';
 import jwt from 'jsonwebtoken';
-import { priceFor, LIVE_PROMO_COLUMNS_SQL, LIVE_PROMO_JOIN_SQL, LivePromotionFields, PriceResult } from '@/lib/pricing';
+import { priceFor, LIVE_PROMO_COLUMNS_SQL, LIVE_PROMO_JOIN_SQL, POS_PROMO_JOIN_SQL, LivePromotionFields, PriceResult } from '@/lib/pricing';
 import { getOnlinePaymentOptions } from '@/lib/payments/onlinePaymentOptions';
+import { resolveDeliveryChoice, DeliveryChoice } from '@/lib/deliveryZones';
 
 interface OrderItem {
   product_id: number;
@@ -26,7 +27,8 @@ interface OrderBody {
   special_instructions?: string;
   payment_method: 'mpesa' | 'cash_on_delivery' | 'cash' | 'pos_direct_mpesa';
   delivery_tier_id?: number | null;
-  delivery_zone?: string | null;
+  delivery_fee?: number; // the fee the customer saw: never charged, only compared
+  subtotal?: number; // the items' total the customer saw: never charged, only compared
   items: OrderItem[];
 }
 
@@ -58,10 +60,6 @@ interface ShopRow extends RowDataPacket {
 
 interface UserRow extends RowDataPacket {
   user_id: number;
-}
-
-interface DeliveryTierRow extends RowDataPacket {
-  fee: number;
 }
 
 async function getInternalUserId(supabaseUserId: string): Promise<number | null> {
@@ -114,7 +112,7 @@ function findProductSafe(products: ProductRow[], productId: any): ProductRow | u
   return products.find(p => Number(p.product_id) === normalizedId);
 }
 
-async function validateProductsAndStock(shopId: number, items: OrderItem[]): Promise<{ 
+async function validateProductsAndStock(shopId: number, items: OrderItem[], source: 'online' | 'pos'): Promise<{ 
   valid: boolean; 
   products: ProductRow[]; 
   variants: VariantRow[]; 
@@ -132,7 +130,7 @@ async function validateProductsAndStock(shopId: number, items: OrderItem[]): Pro
     `SELECT p.product_id, p.product_name, p.price, p.discount_price, p.shop_id, p.product_type,
             p.stock_quantity, ${LIVE_PROMO_COLUMNS_SQL}
      FROM products p
-     ${LIVE_PROMO_JOIN_SQL}
+     ${source === 'pos' ? POS_PROMO_JOIN_SQL : LIVE_PROMO_JOIN_SQL}
      WHERE p.product_id IN (${productPlaceholders}) AND p.shop_id = ?`,
     [...uniqueProductIds, shopId]
   );
@@ -194,23 +192,6 @@ async function getShopDetails(shopId: number): Promise<{ shop_name: string; cont
   return rows.length ? rows[0] : null;
 }
 
-async function getDeliveryFee(shopId: number, tierId: number | null): Promise<{ fee: number; valid: boolean }> {
-  if (!tierId) {
-    return { fee: 0, valid: true };
-  }
-  
-  const [rows] = await pool.query<DeliveryTierRow[]>(
-    'SELECT fee FROM delivery_tiers WHERE tier_id = ? AND shop_id = ?',
-    [tierId, shopId]
-  );
-  
-  if (rows.length === 0) {
-    return { fee: 0, valid: false };
-  }
-  
-  return { fee: Number(rows[0].fee) || 0, valid: true };
-}
-
 export async function POST(request: NextRequest) {
   const supabase = await createSupabaseServerClient();
   const { data: { user }, error: authError } = await supabase.auth.getUser();
@@ -241,7 +222,7 @@ export async function POST(request: NextRequest) {
   const customer_name = body.customer_name || (source === 'pos' ? 'Walk-in Customer' : '');
   const customer_email = body.customer_email || (source === 'pos' ? 'pos@store.local' : '');
   const customer_phone = body.customer_phone || (source === 'pos' ? '0000000000' : '');
-  const { customer_city, customer_address, payment_method, delivery_tier_id, delivery_zone } = body;
+  const { customer_city, customer_address, payment_method, delivery_tier_id } = body;
 
   const items = parsedItems;
 
@@ -310,23 +291,35 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: 'Shop not found' }, { status: 404 });
       }
 
-      const productValidation = await validateProductsAndStock(body.shop_id, items);
+      const productValidation = await validateProductsAndStock(body.shop_id, items, source);
       if (!productValidation.valid) {
         await connection.rollback();
         connection.release();
         return NextResponse.json({ error: productValidation.error }, { status: 400 });
       }
 
-      const deliveryResult = source === 'pos' 
-        ? { fee: 0, valid: true } 
-        : await getDeliveryFee(body.shop_id, delivery_tier_id || null);
+      // The zone must be in force now (a live promotion may have its own); its fee and name come
+      // from the database. An online order must name one if the shop has any. POS sales have no
+      // delivery.
+      const deliveryResult: DeliveryChoice = source === 'pos'
+        ? { valid: true, fee: 0, zoneName: null }
+        : await resolveDeliveryChoice(body.shop_id, delivery_tier_id || null, body.delivery_fee);
 
       if (!deliveryResult.valid) {
         await connection.rollback();
         connection.release();
-        return NextResponse.json({ error: 'Invalid delivery tier' }, { status: 400 });
+        return NextResponse.json(
+          {
+            error: deliveryResult.reason === 'missing'
+              ? 'Please choose a delivery option. Refresh the page if you don\'t see any.'
+              : 'Delivery options have changed. Please refresh the page and choose again.',
+            code: 'DELIVERY_CHANGED',
+          },
+          { status: 409 }
+        );
       }
-      const deliveryFee = Number(deliveryResult.fee) || 0;
+      const deliveryFee = deliveryResult.fee;
+      const delivery_zone = deliveryResult.zoneName;
 
       let realSubtotal = 0;
       
@@ -372,6 +365,18 @@ export async function POST(request: NextRequest) {
             : (variantAttributes ? JSON.stringify(variantAttributes) : null)
         };
       });
+
+      // A price changed since the customer (or cashier) saw it, such as a promotion starting or
+      // ending: they check the new total and order again. Nothing has been written yet.
+      const seenSubtotal = Number(body.subtotal);
+      if (body.subtotal != null && Number.isFinite(seenSubtotal) && Math.abs(seenSubtotal - realSubtotal) > 0.01) {
+        await connection.rollback();
+        connection.release();
+        return NextResponse.json(
+          { error: 'Prices have changed. Please refresh the page and check your total.', code: 'PRICE_CHANGED' },
+          { status: 409 }
+        );
+      }
 
       const total = Number(realSubtotal) + Number(deliveryFee);
       const orderNumber = await generateOrderNumber(body.shop_id, source);

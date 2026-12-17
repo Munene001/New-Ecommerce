@@ -59,6 +59,14 @@ export interface POSProduct {
   stock_info: StockInfo;
   in_stock: boolean;
   can_publish: boolean;
+  /** Its live or next promotion. in_prices = its prices apply here; live without it = online only. */
+  promotion: {
+    id: number;
+    name: string;
+    live: boolean;
+    in_prices: boolean;
+    has_discount: boolean;
+  } | null;
 }
 
 interface POSStats {

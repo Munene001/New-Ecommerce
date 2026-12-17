@@ -5,6 +5,7 @@ import { POSProduct } from '@/lib/hooks/usePos';
 import { useCart } from '@/context/shopCartContext';
 import VariantModal from '@/app/(shop)/[shopSlug]/[productSlug]/components/variantModal';
 import Image from 'next/image';
+import { PromoTag } from './promoInfo';
 
 interface ProductTileProps {
   product: POSProduct;
@@ -44,7 +45,7 @@ export function ProductTile({
     
     const hasDiscount = product.discount_price !== null && 
                         product.discount_price !== undefined && 
-                        product.discount_price < product.price;
+                        Number(product.discount_price) < Number(product.price);
     
     return {
       display: product.discount_price ?? product.price,
@@ -87,6 +88,7 @@ export function ProductTile({
         price: product.price,
         discount_price: product.discount_price,
         stock_quantity: product.stock_quantity,
+        promotion_name: product.promotion?.in_prices && product.promotion.has_discount ? product.promotion.name : null,
       }, 1);
     }
   };
@@ -118,6 +120,7 @@ export function ProductTile({
               No img
             </div>
           )}
+          <PromoTag promotion={product.promotion} />
         </div>
 
         <p className="text-xs font-bold text-black truncate">{product.product_name}</p>

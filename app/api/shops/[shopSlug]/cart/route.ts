@@ -2,7 +2,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import pool from '@/lib/db';
 import { RowDataPacket } from 'mysql2';
-import { discountPriceSql, LIVE_PROMO_JOIN_SQL } from '@/lib/pricing';
+import { discountPriceSql, LIVE_PROMO_JOIN_SQL, POS_PROMO_JOIN_SQL } from '@/lib/pricing';
 
 interface ShopRow extends RowDataPacket {
   shop_id: number;
@@ -14,6 +14,7 @@ interface SimpleProductRow extends RowDataPacket {
   discount_price: number | null;
   stock_quantity: number;
   status: string;
+  promotion_name: string | null;
 }
 
 interface VariantRow extends RowDataPacket {
@@ -23,6 +24,7 @@ interface VariantRow extends RowDataPacket {
   discount_price: number | null;
   stock_quantity: number;
   status: string;
+  promotion_name: string | null;
 }
 
 interface CartItemPayload {
@@ -39,6 +41,8 @@ export async function POST(
   try {
     const body = await req.json();
     const items: CartItemPayload[] = body.items || [];
+    // The dashboard's Point of Sale sends 'pos': same prices as the order route gives it
+    const promoJoin = body.source === 'pos' ? POS_PROMO_JOIN_SQL : LIVE_PROMO_JOIN_SQL;
 
     if (!Array.isArray(items) || items.length === 0) {
       return NextResponse.json({ products: [], variants: [] });
@@ -86,9 +90,10 @@ export async function POST(
           p.price, 
           ${discountPriceSql('p.price', 'p.discount_price')} AS discount_price, 
           p.stock_quantity, 
-          p.status 
+          p.status,
+          CASE WHEN COALESCE(lpp.discount_type, lp.discount_type) IS NOT NULL THEN lp.name END AS promotion_name
          FROM products p
-         ${LIVE_PROMO_JOIN_SQL}
+         ${promoJoin}
          WHERE p.shop_id = ? AND p.product_id IN (${placeholders})`,
         [shopId, ...simpleProductIds]
       );
@@ -105,10 +110,11 @@ export async function POST(
           pv.price, 
           ${discountPriceSql('pv.price', 'pv.discount_price')} AS discount_price, 
           pv.stock_quantity, 
-          p.status 
+          p.status,
+          CASE WHEN COALESCE(lpp.discount_type, lp.discount_type) IS NOT NULL THEN lp.name END AS promotion_name
          FROM product_variants pv
          JOIN products p ON pv.product_id = p.product_id
-         ${LIVE_PROMO_JOIN_SQL}
+         ${promoJoin}
          WHERE p.shop_id = ? AND pv.variant_id IN (${placeholders})`,
         [shopId, ...variantIds]
       );
@@ -123,6 +129,7 @@ export async function POST(
         stock_quantity: p.stock_quantity,
         in_stock: p.stock_quantity > 0 && p.status === 'published',
         is_published: p.status === 'published',
+        promotion_name: p.promotion_name,
       })),
       variants: variants.map((v) => ({
         variant_id: v.variant_id,
@@ -132,6 +139,7 @@ export async function POST(
         stock_quantity: v.stock_quantity,
         in_stock: v.stock_quantity > 0 && v.status === 'published',
         is_published: v.status === 'published',
+        promotion_name: v.promotion_name,
       })),
     });
   } catch (error) {

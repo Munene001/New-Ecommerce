@@ -5,6 +5,7 @@ import path from 'path';
 import pool from '@/lib/db';
 import { RowDataPacket, ResultSetHeader } from 'mysql2';
 import { NAIROBI_NOW_SQL } from '@/lib/pricing';
+import { SHOWN_PROMOTION_ID_SQL } from '@/lib/promotionProducts';
 
 interface ProductPromotionRow extends RowDataPacket {
   promotion_id: number;
@@ -20,16 +21,18 @@ interface ProductPromotionRow extends RowDataPacket {
   is_live: number;
 }
 
-// The promotion a product is in, unless it has ended. While it is set, the product's own
-// discount_price (and its variants') must stay empty: one discount per product.
+// The promotion a product is in: the live one, else the next (shown on the edit page). Its discount
+// goes on top of the product's own discount price.
 async function getProductPromotion(productId: number): Promise<ProductPromotionRow | null> {
   const [rows] = await pool.query<ProductPromotionRow[]>(
     `SELECT pr.promotion_id, pr.name, pr.slug, pr.status, pr.starts_at, pr.ends_at,
-            pr.discount_type, pr.discount_value, p.promo_discount_type, p.promo_discount_value,
+            pr.discount_type, pr.discount_value, 
+            pp.discount_type AS promo_discount_type, pp.discount_value AS promo_discount_value,
             (pr.status = 'active' AND (pr.starts_at IS NULL OR pr.starts_at <= ${NAIROBI_NOW_SQL})) AS is_live
      FROM products p
-     JOIN promotions pr ON pr.promotion_id = p.promotion_id AND pr.shop_id = p.shop_id
-     WHERE p.product_id = ? AND pr.ends_at > ${NAIROBI_NOW_SQL}`,
+     JOIN promotions pr ON pr.promotion_id = ${SHOWN_PROMOTION_ID_SQL} AND pr.shop_id = p.shop_id
+     JOIN promotion_products pp ON pp.promotion_id = pr.promotion_id AND pp.product_id = p.product_id
+     WHERE p.product_id = ?`,
     [productId]
   );
   return rows.length ? rows[0] : null;
@@ -325,17 +328,6 @@ export async function PUT(
     
     if (!authorized) {
       return response;
-    }
-
-    // One discount per product: no own discount price while it is in a promotion
-    const promo = await getProductPromotion(productIdNum);
-    const hasOwnDiscount =
-      Number(discountPrice) > 0 ||
-      (Array.isArray(variants) && variants.some((v: { discountPrice?: number }) => Number(v?.discountPrice) > 0));
-    if (promo && hasOwnDiscount) {
-      return NextResponse.json({
-        error: `This product is in the promotion "${promo.name}", which sets its discount. Remove it from the promotion to give it a discount price.`
-      }, { status: 400 });
     }
 
     // Validate based on product type

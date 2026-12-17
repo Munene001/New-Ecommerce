@@ -4,7 +4,7 @@
 // time, exchanged as 'YYYY-MM-DDTHH:MM' (what <input type="datetime-local"> gives) and stored in
 // DATETIME columns. See lib/pricing.ts for how a live promotion prices a product.
 
-import { NAIROBI_NOW_SQL, DiscountType, nairobiNow } from './pricing';
+import { NAIROBI_NOW_SQL, DiscountType, nairobiNow, promotionLiveSql } from './pricing';
 
 export type PromotionTheme = 'none' | 'christmas';
 export const PROMOTION_THEMES: PromotionTheme[] = ['none', 'christmas'];
@@ -19,6 +19,7 @@ export interface PromotionInput {
   themeColor: string;
   discountType: DiscountType | null; // null = no discount (theme only)
   discountValue: number | null;
+  applyInPos: boolean; // its prices are used in Point of Sale too
   theme: PromotionTheme;
   message: string | null;
 }
@@ -94,6 +95,9 @@ export function validatePromotion(raw: Record<string, unknown>): { input?: Promo
   const discountType = (raw.discountType || null) as DiscountType | null;
   const discountValue = discountType ? Number(raw.discountValue) : null;
 
+  // true/false from the form, 1/0 from the stored row; on unless switched off
+  const applyInPos = raw.applyInPos === undefined || raw.applyInPos === null ? true : !!Number(raw.applyInPos);
+
   const theme = (raw.theme || 'none') as PromotionTheme;
   if (!PROMOTION_THEMES.includes(theme)) return { error: 'Invalid theme' };
 
@@ -103,7 +107,7 @@ export function validatePromotion(raw: Record<string, unknown>): { input?: Promo
   return {
     input: {
       name, slug, description, startsAt, endsAt, status, themeColor,
-      discountType, discountValue, theme, message,
+      discountType, discountValue, applyInPos, theme, message,
     },
   };
 }
@@ -113,7 +117,7 @@ export const PROMOTION_COLUMNS_SQL = `
   pr.promotion_id, pr.shop_id, pr.name, pr.slug, pr.description,
   DATE_FORMAT(pr.starts_at, '%Y-%m-%dT%H:%i') AS starts_at,
   DATE_FORMAT(pr.ends_at, '%Y-%m-%dT%H:%i') AS ends_at,
-  pr.status, pr.theme_color, pr.discount_type, pr.discount_value, pr.theme, pr.message,
+  pr.status, pr.theme_color, pr.discount_type, pr.discount_value, pr.apply_in_pos, pr.theme, pr.message,
   CASE
     WHEN pr.ends_at <= ${NAIROBI_NOW_SQL} THEN 'ended'
     WHEN pr.status = 'inactive' THEN 'off'
@@ -157,10 +161,7 @@ export interface LivePromotion {
 }
 
 /** WHERE condition: promotion `pr` is live now. */
-export const PROMOTION_LIVE_SQL = `
-  pr.status = 'active'
-  AND (pr.starts_at IS NULL OR pr.starts_at <= ${NAIROBI_NOW_SQL})
-  AND pr.ends_at > ${NAIROBI_NOW_SQL}`;
+export const PROMOTION_LIVE_SQL = promotionLiveSql('pr');
 
 interface ThemeableShop {
   secondaryColor: string;
@@ -169,13 +170,12 @@ interface ThemeableShop {
 }
 
 /**
- * The theme choices in the dashboard form, in order. 'none' is Custom (one colour, no
- * decorations). A new theme (Valentine's, Black Friday...) = a value in PromotionTheme (and the
+ * The decorated themes offered in the dashboard form. Without one ('none') a promotion has one
+ * colour: the shop's, or a different one the owner picks. A new theme (Valentine's, Black Friday...) = a value in PromotionTheme (and the
  * column's ENUM), its palette in promotionPalette, its decorations, and a card here.
  */
-export const THEME_CHOICES: { id: PromotionTheme; label: string; icon: string; blurb: string }[] = [
-  { id: 'christmas', label: 'Christmas', icon: '🎄', blurb: 'Green, red and gold, snow, bells' },
-  { id: 'none', label: 'Custom', icon: '🎨', blurb: 'Your colour, no decorations' },
+export const THEME_PRESETS: { id: PromotionTheme; label: string; icon: string; blurb: string }[] = [
+  { id: 'christmas', label: 'Christmas', icon: '🎄', blurb: 'Green, red and gold, with snow and bells' },
 ];
 
 /**

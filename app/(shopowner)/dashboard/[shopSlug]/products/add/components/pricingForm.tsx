@@ -22,7 +22,7 @@ interface PricingFormProps {
   errors: Record<string, string>;
   duplicatePricing?: boolean;
   toggleDuplicatePricing?: (enabled: boolean) => void;
-  /** Set when the product is in a promotion: its discount comes from there (edit page only). */
+  /** Set when the product is in a promotion, whose discount goes on top (edit page only). */
   promotion?: ProductPromotionInfo | null;
 }
 
@@ -53,8 +53,8 @@ function PromotionNotice({ promotion, shopSlug }: { promotion: ProductPromotionI
           In the promotion <span className="font-semibold">{promotion.name}</span>: {discount}, {when}.
         </div>
         <div className="text-gray-600 mt-0.5">
-          Its discount is set by the promotion, so the discount price fields are locked. Remove it from the
-          promotion to give it its own discount price.
+          While it is live, the promotion&apos;s discount is taken off the prices below (off the discount price
+          when there is one). They aren&apos;t changed, and are back when it ends.
         </div>
         {shopSlug && (
           <a href={`/dashboard/${shopSlug}/promotions/${promotion.id}`}
@@ -81,7 +81,6 @@ export default function PricingForm({
   toggleDuplicatePricing,
   promotion = null,
 }: PricingFormProps) {
-  const discountLocked = !!promotion;
   const shopSlug = useParams()?.shopSlug as string | undefined;
   const isVariable = formData.productType === "variable";
   const hasErrors = Object.keys(errors).length > 0;
@@ -431,7 +430,6 @@ export default function PricingForm({
               value={formData.discountPrice || ""}
               onChange={handleSimpleDiscountChange}
               error={errors.discountPrice}
-              disabled={discountLocked}
               placeholder="0.00 (optional)"
               icon="mdi:sale"
               className="[&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none [&]:appearance-none text-gray-900"
@@ -584,7 +582,6 @@ export default function PricingForm({
                             onChange={handleVariantDiscountChange(index)}
                             placeholder="0.00"
                             error={errors[`variant_${index}_discount`]}
-                            disabled={discountLocked}
                             className="min-w-[100px] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none [&]:appearance-none text-gray-900"
                           />
                         </td>
@@ -694,7 +691,6 @@ export default function PricingForm({
                           onChange={handleVariantDiscountChange(index)}
                           placeholder="0.00"
                           error={errors[`variant_${index}_discount`]}
-                          disabled={discountLocked}
                           className="[&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none [&]:appearance-none text-gray-900"
                         />
                       </div>

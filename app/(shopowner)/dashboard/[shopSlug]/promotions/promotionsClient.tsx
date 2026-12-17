@@ -1,13 +1,13 @@
 'use client';
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { Icon } from "@iconify/react";
 import SimpleToast from "@/app/components/ui/simpleToast";
 import Button from "@/app/components/ui/button";
 import { X, Plus } from "lucide-react";
 import PromotionsStatsCards from "./components/promotionsStatsCards";
 import PromotionsTable from "./components/promotionsTable";
-import PromotionModal from "./components/promotionModal";
 import ConfirmModal, { ConfirmRequest } from "./components/confirmModal";
 import { usePromotions, Promotion } from "./hooks/usePromotions";
 
@@ -17,16 +17,15 @@ interface PromotionsClientProps {
 }
 
 export default function PromotionsClient({ shopId, shopSlug }: PromotionsClientProps) {
+  const router = useRouter();
   const [searchInput, setSearchInput] = useState("");
   const [stateFilter, setStateFilter] = useState("");
-  const [modalOpen, setModalOpen] = useState(false);
   const [confirming, setConfirming] = useState<ConfirmRequest | null>(null);
-  const [editing, setEditing] = useState<Promotion | null>(null);
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   const {
     promotions, stats, loading,
-    refreshPromotions, createPromotion, updatePromotion, deletePromotion, toggleStatus,
+    refreshPromotions, deletePromotion, toggleStatus,
   } = usePromotions(shopId.toString());
 
   const search = searchInput.toLowerCase();
@@ -37,18 +36,9 @@ export default function PromotionsClient({ shopId, shopSlug }: PromotionsClientP
 
   const hasActiveFilters = searchInput !== "" || stateFilter !== "";
 
-  const handleSave = async (data: Record<string, unknown>) => {
-    const result = editing ? await updatePromotion(editing.promotion_id, data) : await createPromotion(data);
-    if (!result.ok) return result.error ?? 'Failed to save promotion';
-    setMessage({ type: 'success', text: editing ? 'Promotion updated' : 'Promotion created' });
-    setModalOpen(false);
-    await refreshPromotions();
-    return null;
-  };
-
   const handleDelete = (p: Promotion) => setConfirming({
     title: 'Delete promotion',
-    message: `Delete "${p.name}"? Its products go back to their regular prices.`,
+    message: `Delete "${p.name}"? Its products go back to their prices without it${p.delivery_zones.length ? ', and its delivery zones are deleted' : ''}.`,
     confirmLabel: 'Delete',
     danger: true,
     onConfirm: async () => {
@@ -64,7 +54,7 @@ export default function PromotionsClient({ shopId, shopSlug }: PromotionsClientP
     const next = p.status === 'active' ? 'inactive' : 'active';
     const result = await toggleStatus(p.promotion_id, next);
     setMessage(result.ok
-      ? { type: 'success', text: next === 'active' ? `"${p.name}" is on` : `"${p.name}" is off: prices are back to regular` }
+      ? { type: 'success', text: next === 'active' ? `"${p.name}" is on` : `"${p.name}" is off: prices are back to what they were` }
       : { type: 'error', text: result.error ?? 'Failed to change' });
     await refreshPromotions();
   };
@@ -96,7 +86,7 @@ export default function PromotionsClient({ shopId, shopSlug }: PromotionsClientP
           </Button>
         )}
 
-        <Button onClick={() => { setEditing(null); setModalOpen(true); }} className="flex items-center gap-2 px-4">
+        <Button onClick={() => router.push(`/dashboard/${shopSlug}/promotions/new`)} className="flex items-center gap-2 px-4">
           <Plus size={18} /><span>New Promotion</span>
         </Button>
       </div>
@@ -104,14 +94,9 @@ export default function PromotionsClient({ shopId, shopSlug }: PromotionsClientP
       <SimpleToast message={message} onClose={() => setMessage(null)} />
 
       <PromotionsTable promotions={filtered} loading={loading} shopSlug={shopSlug}
-        onEdit={(p) => { setEditing(p); setModalOpen(true); }} onDelete={handleDelete} onToggle={handleToggle} />
+        onDelete={handleDelete} onToggle={handleToggle} />
 
       <ConfirmModal request={confirming} onClose={() => setConfirming(null)} />
-
-      {modalOpen && (
-        <PromotionModal key={editing?.promotion_id ?? 'new'} promotion={editing}
-          onClose={() => setModalOpen(false)} onSave={handleSave} />
-      )}
     </div>
   );
 }
