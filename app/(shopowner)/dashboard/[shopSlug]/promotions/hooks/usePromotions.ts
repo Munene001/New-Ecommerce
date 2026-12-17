@@ -17,10 +17,12 @@ export interface Promotion {
   theme_color: string;
   discount_type: DiscountType | null;
   discount_value: number | null;
+  apply_in_pos: boolean;
   theme: 'none' | 'christmas';
   message: string | null;
   product_count: number;
   sales_count: number;
+  delivery_zones: { tier_id: number; tier_name: string; fee: number }[]; // [] = the normal zones
 }
 
 export interface SaveResult { ok: boolean; error?: string }
@@ -74,16 +76,11 @@ export function usePromotions(shopId: string) {
 
   useEffect(() => { refreshPromotions(); }, [refreshPromotions]);
 
-  const createPromotion = (data: Record<string, unknown>) =>
-    send('/api/shopowner/promotions', 'POST', { shopId: Number(shopId), ...data });
-
-  const updatePromotion = (id: number, data: Record<string, unknown>) =>
-    send(`/api/shopowner/promotions?id=${id}`, 'PUT', { shopId: Number(shopId), ...data });
-
   const deletePromotion = (id: number) =>
     send(`/api/shopowner/promotions?shopId=${shopId}&id=${id}`, 'DELETE');
 
-  const toggleStatus = (id: number, status: 'active' | 'inactive') => updatePromotion(id, { status });
+  const toggleStatus = (id: number, status: 'active' | 'inactive') =>
+    send(`/api/shopowner/promotions?id=${id}`, 'PUT', { shopId: Number(shopId), status });
 
   const stats = {
     total: promotions.length,
@@ -96,6 +93,6 @@ export function usePromotions(shopId: string) {
 
   return {
     promotions, stats, loading,
-    refreshPromotions, createPromotion, updatePromotion, deletePromotion, toggleStatus,
+    refreshPromotions, deletePromotion, toggleStatus,
   };
 }

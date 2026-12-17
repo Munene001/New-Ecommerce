@@ -11,7 +11,6 @@ interface Props {
   promotions: Promotion[];
   loading: boolean;
   shopSlug: string;
-  onEdit: (promotion: Promotion) => void;
   onDelete: (promotion: Promotion) => void;
   onToggle: (promotion: Promotion) => void;
 }
@@ -35,7 +34,7 @@ const deleteHint = (p: Promotion) =>
     : Number(p.sales_count) > 0 ? 'Has sales: it stays for your orders (it does nothing while off)'
     : 'Delete';
 
-export default function PromotionsTable({ promotions, loading, shopSlug, onEdit, onDelete, onToggle }: Props) {
+export default function PromotionsTable({ promotions, loading, shopSlug, onDelete, onToggle }: Props) {
   return (
     <div className="w-full relative">
       <div className="w-full overflow-x-auto">
@@ -68,6 +67,7 @@ export default function PromotionsTable({ promotions, loading, shopSlug, onEdit,
 
                   <div className="w-[14%] px-4 text-sm text-gray-900">
                     {discountLabel(p.discount_type, p.discount_value)}
+                    {p.delivery_zones.length > 0 && <div className="text-gray-500 text-xs">Own delivery zones</div>}
                   </div>
 
                   <div className="w-[18%] px-4">
@@ -91,9 +91,7 @@ export default function PromotionsTable({ promotions, loading, shopSlug, onEdit,
 
                   <div className="w-[16%] px-4 flex gap-2">
                     <Link href={`/dashboard/${shopSlug}/promotions/${p.promotion_id}`}
-                      className="text-xs px-3 py-1 rounded border border-black text-black hover:bg-gray-50">Products</Link>
-                    <button onClick={() => onEdit(p)}
-                      className="text-xs px-3 py-1 rounded border border-black text-black hover:bg-gray-50">Edit</button>
+                      className="text-xs px-3 py-1 rounded border border-black text-black hover:bg-gray-50">Edit</Link>
                     {/* Delete: only when off or ended, and without sales (those stay, for the orders) */}
                     <button onClick={() => onDelete(p)} disabled={!canDelete(p)}
                       title={deleteHint(p)}
@@ -108,7 +106,7 @@ export default function PromotionsTable({ promotions, loading, shopSlug, onEdit,
             <div className="flex flex-col justify-center items-center h-64 text-gray-600">
               <Icon icon="mdi:tag-outline" className="w-16 h-16 mb-4 text-gray-500" />
               <p className="text-lg font-medium">No promotions yet</p>
-              <p className="text-sm">Create one, then add products to it</p>
+              <p className="text-sm">Create one for a discount, special delivery, or both</p>
             </div>
           )}
         </div>

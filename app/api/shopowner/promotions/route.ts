@@ -1,13 +1,19 @@
 // app/api/shopowner/promotions/route.ts
 //
-// A shop's promotions: list, read, create, update, delete. Products are linked through
-// ./[promotionId]/products. Rules: plan/10-current-app-work.md section 2; pricing: lib/pricing.ts.
+// A shop's promotions: list, read, create, update, delete. Saved with the promotion, in one
+// transaction, each as the full list (left out = no change):
+//   products       [{ productId, discountType?, discountValue? }] (its own discount, if any)
+//   deliveryZones  [{ tierId?, name, fee }] ([] = the normal zones)
+// Rules: plan/10-current-app-work.md section 2; pricing: lib/pricing.ts.
 import { NextRequest, NextResponse } from 'next/server';
 import { verifyShopAccess } from '@/lib/role/helper';
 import pool from '@/lib/db';
 import { RowDataPacket, ResultSetHeader } from 'mysql2';
+import { PoolConnection } from 'mysql2/promise';
 import { validatePromotion, PromotionInput, PROMOTION_COLUMNS_SQL } from '@/lib/promotions';
 import { NAIROBI_NOW_SQL } from '@/lib/pricing';
+import { DeliveryZone, loadPromotionZones, saveZones, validateZones } from '@/lib/deliveryZones';
+import { checkAmountsOff, saveProducts, validateProducts } from '@/lib/promotionProducts';
 
 interface PromotionRow extends RowDataPacket {
   promotion_id: number;
@@ -21,6 +27,7 @@ interface PromotionRow extends RowDataPacket {
   theme_color: string;
   discount_type: 'percent' | 'amount_off' | null;
   discount_value: string | null;
+  apply_in_pos: number;
   theme: 'none' | 'christmas';
   message: string | null;
   state: 'live' | 'scheduled' | 'off' | 'ended';
@@ -32,68 +39,49 @@ interface NameRow extends RowDataPacket {
   name: string;
 }
 
-interface PriceCheckRow extends RowDataPacket {
-  product_name: string;
-  min_price: string;
-}
-
 interface CountRow extends RowDataPacket {
   count: number;
 }
 
 const SELECT_SQL = `
   SELECT ${PROMOTION_COLUMNS_SQL},
-         (SELECT COUNT(*) FROM products p WHERE p.promotion_id = pr.promotion_id) AS product_count,
+         (SELECT COUNT(*) FROM promotion_products pp WHERE pp.promotion_id = pr.promotion_id) AS product_count,
          (SELECT COUNT(*) FROM order_items oi WHERE oi.promotion_id = pr.promotion_id) AS sales_count
   FROM promotions pr`;
 
-function formatRow(row: PromotionRow) {
+function formatRow(row: PromotionRow, zones: DeliveryZone[] = []) {
   return {
     ...row,
+    delivery_zones: zones.map((z) => ({ tier_id: z.tier_id, tier_name: z.tier_name, fee: z.fee })),
     discount_value: row.discount_value !== null ? Number(row.discount_value) : null,
+    apply_in_pos: !!row.apply_in_pos,
     product_count: Number(row.product_count),
     sales_count: Number(row.sales_count),
   };
 }
 
 /**
- * Checks that need the database. Returns an error message or null.
- * - Only one promotion may be on at a time in a shop: no two switched-on promotions with
- *   overlapping dates (ended ones don't count; no start date = from now).
- * - An amount off must be less than the lowest price of every linked product using it.
+ * Only one promotion may be on at a time in a shop: no two switched-on promotions with
+ * overlapping dates (ended ones don't count; no start date = from now). An error message or null.
+ * Run it first in the saving transaction: it locks the shop, so two saves at once can't both pass.
  */
-async function checkAgainstShop(shopId: number, input: PromotionInput, promotionId: number | null): Promise<string | null> {
+async function checkOverlap(connection: PoolConnection, shopId: number, input: PromotionInput, promotionId: number | null): Promise<string | null> {
+  await connection.query('SELECT shop_id FROM shops WHERE shop_id = ? FOR UPDATE', [shopId]);
   if (input.status === 'active') {
-    const [rows] = await pool.query<NameRow[]>(
+    const [rows] = await connection.query<NameRow[]>(
       `SELECT name FROM promotions
        WHERE shop_id = ? AND status = 'active'
          AND promotion_id <> ?
          AND ends_at > ${NAIROBI_NOW_SQL}
+         AND ? > ${NAIROBI_NOW_SQL}
          AND COALESCE(starts_at, '1000-01-01') < ?
          AND ends_at > COALESCE(?, ${NAIROBI_NOW_SQL})
        LIMIT 1`,
-      [shopId, promotionId ?? 0, input.endsAt, input.startsAt]
+      [shopId, promotionId ?? 0, input.endsAt, input.endsAt, input.startsAt]
     );
     if (rows.length) {
       return `"${rows[0].name}" is on during these dates. Only one promotion can run at a time: ` +
         `change the dates, or turn "${rows[0].name}" off first.`;
-    }
-  }
-
-  if (promotionId && input.discountType === 'amount_off' && input.discountValue) {
-    const [rows] = await pool.query<PriceCheckRow[]>(
-      `SELECT p.product_name,
-              CASE WHEN p.product_type = 'variable'
-                   THEN (SELECT MIN(pv.price) FROM product_variants pv WHERE pv.product_id = p.product_id)
-                   ELSE p.price END AS min_price
-       FROM products p
-       WHERE p.promotion_id = ? AND p.shop_id = ? AND p.promo_discount_type IS NULL
-       HAVING min_price <= ?
-       LIMIT 1`,
-      [promotionId, shopId, input.discountValue]
-    );
-    if (rows.length) {
-      return `KSh ${input.discountValue} off is not less than the price of "${rows[0].product_name}" (KSh ${Number(rows[0].min_price)}).`;
     }
   }
   return null;
@@ -102,7 +90,8 @@ async function checkAgainstShop(shopId: number, input: PromotionInput, promotion
 function toParams(input: PromotionInput) {
   return [
     input.name, input.slug, input.description, input.startsAt, input.endsAt, input.status,
-    input.themeColor, input.discountType, input.discountValue, input.theme, input.message,
+    input.themeColor, input.discountType, input.discountValue, input.applyInPos ? 1 : 0,
+    input.theme, input.message,
   ];
 }
 
@@ -125,14 +114,19 @@ export async function GET(req: NextRequest) {
         [idNum, shopId]
       );
       if (!rows.length) return NextResponse.json({ error: 'Promotion not found' }, { status: 404 });
-      return NextResponse.json({ success: true, promotion: formatRow(rows[0]) });
+      const zones = await loadPromotionZones(shopId, idNum);
+      return NextResponse.json({ success: true, promotion: formatRow(rows[0], zones.get(idNum)) });
     }
 
     const [rows] = await pool.query<PromotionRow[]>(
       `${SELECT_SQL} WHERE pr.shop_id = ? ORDER BY pr.created_at DESC`,
       [shopId]
     );
-    return NextResponse.json({ success: true, promotions: rows.map(formatRow) });
+    const zones = await loadPromotionZones(shopId);
+    return NextResponse.json({
+      success: true,
+      promotions: rows.map((r) => formatRow(r, zones.get(r.promotion_id))),
+    });
   } catch (error) {
     console.error('[Promotions] GET error:', error);
     return NextResponse.json({ error: 'Failed to fetch promotions' }, { status: 500 });
@@ -150,27 +144,47 @@ export async function POST(req: NextRequest) {
 
     const { input, error } = validatePromotion(body);
     if (!input) return NextResponse.json({ error }, { status: 400 });
-
-    const shopError = await checkAgainstShop(shopId, input, null);
-    if (shopError) return NextResponse.json({ error: shopError }, { status: 409 });
+    const { zones, error: zonesError } = validateZones(body.deliveryZones ?? []);
+    if (!zones) return NextResponse.json({ error: zonesError }, { status: 400 });
+    const { products, error: productsError } = validateProducts(body.products ?? []);
+    if (!products) return NextResponse.json({ error: productsError }, { status: 400 });
 
     // The form doesn't ask for a link name: keep the one made from the name unique in the shop
     if (!body.slug) input.slug = await uniqueSlug(shopId, input.slug);
 
+    const connection = await pool.getConnection();
     try {
-      const [result] = await pool.query<ResultSetHeader>(
+      await connection.beginTransaction();
+      const overlap = await checkOverlap(connection, shopId, input, null);
+      if (overlap) {
+        await connection.rollback();
+        return NextResponse.json({ error: overlap }, { status: 409 });
+      }
+      const [result] = await connection.query<ResultSetHeader>(
         `INSERT INTO promotions
            (name, slug, description, starts_at, ends_at, status, theme_color,
-            discount_type, discount_value, theme, message, shop_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            discount_type, discount_value, apply_in_pos, theme, message, shop_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [...toParams(input), shopId]
       );
+      const saveError =
+        (await saveZones(connection, shopId, result.insertId, zones)) ??
+        (await saveProducts(connection, shopId, result.insertId, products)) ??
+        (await checkAmountsOff(connection, shopId, result.insertId));
+      if (saveError) {
+        await connection.rollback();
+        return NextResponse.json({ error: saveError }, { status: 409 });
+      }
+      await connection.commit();
       return NextResponse.json({ success: true, promotion_id: result.insertId }, { status: 201 });
     } catch (err) {
+      await connection.rollback();
       if ((err as { code?: string }).code === 'ER_DUP_ENTRY') {
         return NextResponse.json({ error: 'A promotion with this slug already exists in this shop' }, { status: 409 });
       }
       throw err;
+    } finally {
+      connection.release();
     }
   } catch (error) {
     console.error('[Promotions] POST error:', error);
@@ -195,7 +209,7 @@ async function uniqueSlug(shopId: number, base: string): Promise<string> {
 const UPDATABLE: Record<string, keyof PromotionRow> = {
   name: 'name', slug: 'slug', description: 'description', startsAt: 'starts_at', endsAt: 'ends_at',
   status: 'status', themeColor: 'theme_color', discountType: 'discount_type',
-  discountValue: 'discount_value', theme: 'theme', message: 'message',
+  discountValue: 'discount_value', applyInPos: 'apply_in_pos', theme: 'theme', message: 'message',
 };
 
 export async function PUT(req: NextRequest) {
@@ -226,23 +240,48 @@ export async function PUT(req: NextRequest) {
 
     const { input, error } = validatePromotion(merged);
     if (!input) return NextResponse.json({ error }, { status: 400 });
+    const zonesSent = body.deliveryZones !== undefined;
+    const { zones, error: zonesError } = validateZones(zonesSent ? body.deliveryZones : []);
+    if (!zones) return NextResponse.json({ error: zonesError }, { status: 400 });
+    const productsSent = body.products !== undefined;
+    const { products, error: productsError } = validateProducts(productsSent ? body.products : []);
+    if (!products) return NextResponse.json({ error: productsError }, { status: 400 });
+    // Not on a plain on/off switch: that must always work
+    const discountsSent = productsSent || 'discountType' in body || 'discountValue' in body;
 
-    const shopError = await checkAgainstShop(shopId, input, idNum);
-    if (shopError) return NextResponse.json({ error: shopError }, { status: 409 });
-
+    const connection = await pool.getConnection();
     try {
-      await pool.query<ResultSetHeader>(
+      await connection.beginTransaction();
+      const overlap = await checkOverlap(connection, shopId, input, idNum);
+      if (overlap) {
+        await connection.rollback();
+        return NextResponse.json({ error: overlap }, { status: 409 });
+      }
+      await connection.query<ResultSetHeader>(
         `UPDATE promotions
          SET name = ?, slug = ?, description = ?, starts_at = ?, ends_at = ?, status = ?,
-             theme_color = ?, discount_type = ?, discount_value = ?, theme = ?, message = ?
+             theme_color = ?, discount_type = ?, discount_value = ?, apply_in_pos = ?,
+             theme = ?, message = ?
          WHERE promotion_id = ? AND shop_id = ?`,
         [...toParams(input), idNum, shopId]
       );
+      const saveError =
+        (zonesSent ? await saveZones(connection, shopId, idNum, zones) : null) ??
+        (productsSent ? await saveProducts(connection, shopId, idNum, products) : null) ??
+        (discountsSent ? await checkAmountsOff(connection, shopId, idNum) : null);
+      if (saveError) {
+        await connection.rollback();
+        return NextResponse.json({ error: saveError }, { status: 409 });
+      }
+      await connection.commit();
     } catch (err) {
+      await connection.rollback();
       if ((err as { code?: string }).code === 'ER_DUP_ENTRY') {
         return NextResponse.json({ error: 'A promotion with this slug already exists in this shop' }, { status: 409 });
       }
       throw err;
+    } finally {
+      connection.release();
     }
 
     return NextResponse.json({ success: true, promotion_id: idNum });
@@ -253,7 +292,6 @@ export async function PUT(req: NextRequest) {
 }
 
 // A promotion that has sales can't be deleted (reports keep it); switch it off instead.
-// Deleting one without sales returns its products to their regular price.
 export async function DELETE(req: NextRequest) {
   const { searchParams } = new URL(req.url);
   const shopId = parseInt(searchParams.get('shopId') || '', 10);
@@ -296,11 +334,7 @@ export async function DELETE(req: NextRequest) {
       );
     }
 
-    await connection.query<ResultSetHeader>(
-      `UPDATE products SET promotion_id = NULL, promo_discount_type = NULL, promo_discount_value = NULL
-       WHERE promotion_id = ? AND shop_id = ?`,
-      [idNum, shopId]
-    );
+    // Its product links and delivery zones go with it (CASCADE)
     await connection.query<ResultSetHeader>(
       'DELETE FROM promotions WHERE promotion_id = ? AND shop_id = ?',
       [idNum, shopId]

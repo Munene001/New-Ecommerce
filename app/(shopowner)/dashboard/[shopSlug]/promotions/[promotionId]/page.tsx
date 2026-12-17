@@ -1,20 +1,15 @@
 'use client';
 
-import { useParams } from "next/navigation";
+import { useParams, useSearchParams } from "next/navigation";
 import { useShop } from "../../../../shopownerContext";
-import PromotionDetailClient from "./promotionDetailClient";
-import DashboardSkeleton from "@/app/components/layout/skeletonDash";
+import PromotionEditor from "../editor/promotionEditor";
 
-export default function PromotionDetailPage() {
-  const params = useParams();
-  const shopSlug = params?.shopSlug as string;
-  const promotionId = params?.promotionId as string;
-  const shop = useShop();
-  const shopId = shop?.shopId;
+export default function EditPromotionPage() {
+  const { shopSlug, promotionId } = useParams<{ shopSlug: string; promotionId: string }>();
+  const { shopId } = useShop();
+  const created = useSearchParams().get('created') === '1';
 
-  if (!shopId) return <DashboardSkeleton />;
   const id = parseInt(promotionId, 10);
   if (isNaN(id)) return <div className="p-6 text-rose-500">Invalid promotion</div>;
-
-  return <PromotionDetailClient shopId={shopId} shopSlug={shopSlug} promotionId={id} />;
+  return <PromotionEditor key={id} shopId={shopId} shopSlug={shopSlug} promotionId={id} justCreated={created} />;
 }

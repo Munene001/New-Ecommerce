@@ -19,11 +19,20 @@ interface DeliveryTier {
   fee: number;
 }
 
+async function fetchDeliveryTiers(shopId: number): Promise<DeliveryTier[]> {
+  const response = await fetch(`/api/shopowner/payments/delivery?shop_id=${shopId}`, {
+    credentials: "include",
+  });
+  const result = await response.json();
+  if (!result.success) throw new Error(result.error || "Failed to fetch delivery tiers");
+  return result.data;
+}
+
 export default function CheckoutPage() {
   const router = useRouter();
   const { showToast } = useToast();
   const { user, profile, isAuthenticated, loading: authLoading } = useAuth();
-  const { items, subtotal, totalItems, clearCart } = useCart();
+  const { items, subtotal, totalItems, clearCart, verifyCart } = useCart();
   const { shop, trackEvent } = useShop();
 
   const [formData, setFormData] = useState({
@@ -51,6 +60,8 @@ export default function CheckoutPage() {
   const [deliveryFee, setDeliveryFee] = useState(0);
   const [deliveryEnabled, setDeliveryEnabled] = useState(false);
   const [loadingDelivery, setLoadingDelivery] = useState(false);
+  const [deliveryNotice, setDeliveryNotice] = useState<string | null>(null);
+  const [priceNotice, setPriceNotice] = useState<string | null>(null);
 
   const orderPlacedRef = useRef(false);
 
@@ -97,29 +108,23 @@ export default function CheckoutPage() {
     fetchPaymentSettings();
   }, [shop?.shopId]);
 
-  // Fetch delivery tiers - using shopowner endpoint (now public for GET)
+  // The zones a customer can choose now: the live promotion's own, else the shop's normal ones.
+  // The chosen zone stays chosen if it is still there; otherwise the cheapest (the first) is.
+  const applyDeliveryTiers = (tiers: DeliveryTier[], chosenId?: number) => {
+    const chosen = tiers.find((t) => t.tier_id === chosenId) ?? tiers[0] ?? null;
+    setDeliveryTiers(tiers);
+    setDeliveryEnabled(tiers.length > 0);
+    setSelectedDeliveryTier(chosen);
+    setDeliveryFee(chosen?.fee ?? 0);
+  };
+
   useEffect(() => {
-    const fetchDeliveryTiers = async () => {
+    const loadDeliveryTiers = async () => {
       if (!shop?.shopId) return;
-      
+
       setLoadingDelivery(true);
       try {
-        const response = await fetch(`/api/shopowner/payments/delivery?shop_id=${shop.shopId}`, {
-          credentials: 'include',
-        });
-        const result = await response.json();
-        
-        if (result.success) {
-          setDeliveryTiers(result.data);
-          if (result.data.length > 0) {
-            setDeliveryEnabled(true);
-            setSelectedDeliveryTier(result.data[0]);
-            setDeliveryFee(result.data[0].fee);
-          } else {
-            setDeliveryEnabled(false);
-            setDeliveryFee(0);
-          }
-        }
+        applyDeliveryTiers(await fetchDeliveryTiers(shop.shopId));
       } catch (error) {
         console.error("Failed to fetch delivery tiers:", error);
         setDeliveryEnabled(false);
@@ -127,9 +132,36 @@ export default function CheckoutPage() {
         setLoadingDelivery(false);
       }
     };
-    
-    fetchDeliveryTiers();
+
+    loadDeliveryTiers();
   }, [shop?.shopId]);
+
+  // The order was refused because the zones changed while the customer was here (or hadn't loaded
+  // yet): show the ones in force now.
+  // The customer checks the total and places the order again; it is never sent for them.
+  const refreshDelivery = async () => {
+    if (!shop?.shopId) return;
+    verifyCart(true); // a promotion that changed the zones may have changed prices too
+    try {
+      applyDeliveryTiers(await fetchDeliveryTiers(shop.shopId), selectedDeliveryTier?.tier_id);
+      setDeliveryNotice(
+        (selectedDeliveryTier ? "Delivery options have changed. " : "") +
+        "Check your delivery and total, then place your order again."
+      );
+      document.getElementById("checkout-delivery")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    } catch (error) {
+      console.error("Failed to refresh delivery tiers:", error);
+      showToast("Delivery options have changed. Please refresh the page.", "error");
+    }
+  };
+
+  // The same when a price changed: the cart takes the current prices, and the customer orders again.
+  const refreshPrices = async () => {
+    await verifyCart(true);
+    setPriceNotice("Prices have changed. Check your new total, then place your order again.");
+    requestAnimationFrame(() =>
+      document.getElementById("checkout-summary")?.scrollIntoView({ behavior: "smooth", block: "start" }));
+  };
 
   // Auto-fill form for authenticated users
   useEffect(() => {
@@ -195,6 +227,8 @@ export default function CheckoutPage() {
     }
 
     setIsSubmitting(true);
+    setDeliveryNotice(null);
+    setPriceNotice(null);
 
     trackEvent('order_placed');
 
@@ -254,6 +288,10 @@ export default function CheckoutPage() {
           : `/${shop?.shopSlug}/checkout/payment?order_id=${result.data.order_id}`;
 
         router.push(paymentUrl);
+      } else if (result.code === "DELIVERY_CHANGED") {
+        await refreshDelivery();
+      } else if (result.code === "PRICE_CHANGED") {
+        await refreshPrices();
       } else {
         showToast(result.error || "Failed to place order", "error");
       }
@@ -338,10 +376,16 @@ export default function CheckoutPage() {
                 selectedDeliveryTier={selectedDeliveryTier}
                 onDeliveryChange={handleDeliveryChange}
                 loadingDelivery={loadingDelivery}
+                deliveryNotice={deliveryNotice}
               />
             </div>
 
-            <div className="lg:w-[420px] order-2 lg:order-2 mt-6 lg:mt-0">
+            <div id="checkout-summary" className="scroll-mt-4 lg:w-[420px] order-2 lg:order-2 mt-6 lg:mt-0">
+              {priceNotice && (
+                <p role="alert" className="mb-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+                  {priceNotice}
+                </p>
+              )}
               <OrderSummary
                 items={items}
                 subtotal={subtotal}

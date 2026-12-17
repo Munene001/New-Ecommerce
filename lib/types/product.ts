@@ -73,5 +73,7 @@ export interface Product {
     starts_at?: string | null;
     ends_at?: string;
     live?: boolean;
+    in_prices?: boolean;
+    has_discount?: boolean;
   } | null;
 }

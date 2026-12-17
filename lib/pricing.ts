@@ -3,14 +3,18 @@
 // The one price rule, used by every place that prices a product (orders, cart, storefront,
 // product pages, POS, promotion page).
 //
-//   live promotion with a discount  → regular price less the product's own promotion discount,
-//                                     else the promotion's discount
-//   otherwise                       → discount_price if > 0, else the regular price
+//   current price                   = discount_price if > 0, else the regular price
+//   live promotion with a discount  → the current price less the product's own promotion discount,
+//                                     else less the promotion's discount
+//   otherwise                       → the current price
 //
-// A product has either its own discount_price or a promotion, never both (linking a product to a
-// promotion clears discount_price on the product and its variants). A product's discount applies
-// the same to all its variants. Prices are whole shillings and never below 1: a discount that
-// would bring a price to 0 or less is ignored.
+// So a promotion goes on top of the product's discount price, never raises a price, and never
+// changes what is stored: the current price is back when it ends. A product's promotion discount
+// applies the same to all its variants. Promotion prices are whole shillings and never below 1: a
+// discount that would bring a price to 0 or less is ignored.
+//
+// A promotion may be kept out of Point of Sale (promotions.apply_in_pos = 0): POS queries join it
+// with POS_PROMO_JOIN_SQL, everything else with LIVE_PROMO_JOIN_SQL.
 //
 // "Live" = status 'active' and starts_at <= now < ends_at, with dates stored in Nairobi time.
 //
@@ -61,7 +65,7 @@ export function applyDiscount(price: number, discount: Discount | null): number 
   return result >= 1 ? result : null;
 }
 
-/** The live promotion a product belongs to, as read with LIVE_PROMO_COLUMNS_SQL. */
+/** The live promotion a product is in, as read with LIVE_PROMO_COLUMNS_SQL. */
 export interface LivePromotionFields {
   live_promotion_id?: number | null;
   live_discount_type?: DiscountType | null;
@@ -97,14 +101,15 @@ export function priceFor(
   promo: LivePromotionFields = {},
 ): PriceResult {
   const regular = toNumber(price) ?? 0;
+  const own = toNumber(discountPrice);
+  const current = own !== null && own > 0 ? own : regular;
 
   const discount = liveDiscount(promo);
-  const promoPrice = discount ? applyDiscount(regular, discount) : null;
+  const promoPrice = discount ? applyDiscount(current, discount) : null;
   if (promoPrice !== null) {
     return { unitPrice: promoPrice, discountPrice: promoPrice, promotionId: Number(promo.live_promotion_id) };
   }
 
-  const own = toNumber(discountPrice);
   if (own !== null && own > 0) {
     return { unitPrice: own, discountPrice: own, promotionId: null };
   }
@@ -118,21 +123,36 @@ export function priceFor(
 /** Nairobi now inside MySQL (no time-zone tables needed). */
 export const NAIROBI_NOW_SQL = '(UTC_TIMESTAMP() + INTERVAL 3 HOUR)';
 
-/** Joins the product's promotion as `lp`, only while it is live. */
-export const LIVE_PROMO_JOIN_SQL = `
-  LEFT JOIN promotions lp
-    ON lp.promotion_id = p.promotion_id
-   AND lp.status = 'active'
-   AND (lp.starts_at IS NULL OR lp.starts_at <= ${NAIROBI_NOW_SQL})
-   AND lp.ends_at > ${NAIROBI_NOW_SQL}`;
+/** WHERE condition: the promotion with this alias is live now. */
+export const promotionLiveSql = (alias: string) => `
+  ${alias}.status = 'active'
+  AND (${alias}.starts_at IS NULL OR ${alias}.starts_at <= ${NAIROBI_NOW_SQL})
+  AND ${alias}.ends_at > ${NAIROBI_NOW_SQL}`;
 
 /**
- * The discount type and value in force: the product's own, else the promotion's.
- * `products` and `promotions` have different collations (utf8mb4_unicode_ci vs utf8mb4_0900_ai_ci),
- * so the type picked from either is given one explicit collation before it is compared.
+ * Joins the shop's live promotion as `lp`, when the product is in it, and the product's link as
+ * `lpp` (its own discount). A product can be in many promotions but only the live one counts: the
+ * subquery gives one promotion at most, so a product is never returned twice.
  */
-const DTYPE = `((CASE WHEN p.promo_discount_type IS NOT NULL THEN p.promo_discount_type ELSE lp.discount_type END) COLLATE utf8mb4_unicode_ci)`;
-const DVALUE = `(CASE WHEN p.promo_discount_type IS NOT NULL THEN p.promo_discount_value ELSE lp.discount_value END)`;
+export const LIVE_PROMO_JOIN_SQL = `
+  LEFT JOIN promotion_products lpp
+    ON lpp.product_id = p.product_id
+   AND lpp.promotion_id = (
+     SELECT live_pr.promotion_id FROM promotions live_pr
+     WHERE live_pr.shop_id = p.shop_id AND ${promotionLiveSql('live_pr')}
+     ORDER BY live_pr.ends_at ASC, live_pr.promotion_id ASC
+     LIMIT 1
+   )
+  LEFT JOIN promotions lp
+    ON lp.promotion_id = lpp.promotion_id`;
+
+/** The same for Point of Sale: leaves out promotions switched off for it. */
+export const POS_PROMO_JOIN_SQL = `${LIVE_PROMO_JOIN_SQL}
+   AND lp.apply_in_pos = 1`;
+
+/** The discount type and value in force: the product's own in this promotion, else the promotion's. */
+const DTYPE = `(CASE WHEN lpp.discount_type IS NOT NULL THEN lpp.discount_type ELSE lp.discount_type END)`;
+const DVALUE = `(CASE WHEN lpp.discount_type IS NOT NULL THEN lpp.discount_value ELSE lp.discount_value END)`;
 
 /** Columns giving the live promotion's fields, to pass to priceFor() / liveDiscount(). */
 export const LIVE_PROMO_COLUMNS_SQL = `
@@ -144,13 +164,19 @@ export const LIVE_PROMO_COLUMNS_SQL = `
   lp.theme_color AS live_promotion_color,
   lp.theme AS live_promotion_theme`;
 
-/** Promotion price of `priceCol`, or NULL when no live discount applies (same rule as applyDiscount). */
-function promoPriceSql(priceCol: string): string {
+/** The price without a promotion: discount_price, else the regular price. */
+export function currentPriceSql(priceCol: string, discountCol: string): string {
+  return `COALESCE(NULLIF(${discountCol}, 0), ${priceCol})`;
+}
+
+/** Promotion price, or NULL when no live discount applies (same rule as priceFor). */
+function promoPriceSql(priceCol: string, discountCol: string): string {
+  const current = currentPriceSql(priceCol, discountCol);
   const raw = `(CASE
       WHEN ${DTYPE} = 'percent' AND ${DVALUE} > 0 AND ${DVALUE} < 100
-        THEN ROUND(${priceCol} * (100 - ${DVALUE}) / 100)
+        THEN ROUND(${current} * (100 - ${DVALUE}) / 100)
       WHEN ${DTYPE} = 'amount_off' AND ${DVALUE} > 0
-        THEN ROUND(${priceCol} - ${DVALUE})
+        THEN ROUND(${current} - ${DVALUE})
     END)`;
   return `(CASE WHEN lp.promotion_id IS NOT NULL AND ${raw} >= 1 THEN ${raw} END)`;
 }
@@ -160,7 +186,7 @@ function promoPriceSql(priceCol: string): string {
  * `p.discount_price`) or a variant (`pv.price`, `pv.discount_price`).
  */
 export function discountPriceSql(priceCol: string, discountCol: string): string {
-  return `COALESCE(${promoPriceSql(priceCol)}, NULLIF(${discountCol}, 0))`;
+  return `COALESCE(${promoPriceSql(priceCol, discountCol)}, NULLIF(${discountCol}, 0))`;
 }
 
 /** What the customer pays for one unit. */

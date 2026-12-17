@@ -1,14 +1,14 @@
 // lib/promotionsServer.ts
 //
 // Server-only: loads a shop's live promotions for the storefront (shop data route), with
-//   - "up to X% off": the largest saving among its published products and their variants,
-//     whatever the discount (the promotion's, or a product's own; percent or amount off);
+//   - "up to X% off": the largest saving the promotion itself gives among its published products
+//     and their variants, from the price before it (not from a regular price already discounted);
 //   - its first products for the promotion strip (image, name, regular → promotion price, stock),
 //     in-stock products first.
 // Prices come from the same SQL as everywhere else (lib/pricing.ts).
 import pool from './db';
 import { RowDataPacket } from 'mysql2';
-import { discountPriceSql, effectivePriceSql, LIVE_PROMO_JOIN_SQL } from './pricing';
+import { currentPriceSql, effectivePriceSql, LIVE_PROMO_JOIN_SQL } from './pricing';
 import { LivePromotion, LivePromotionProduct, PROMOTION_LIVE_SQL, PromotionTheme } from './promotions';
 
 /** Products shown in each promotion strip. */
@@ -57,11 +57,12 @@ export async function loadLivePromotions(shopId: number): Promise<LivePromotion[
     `SELECT pr.promotion_id, pr.name, pr.slug, pr.message, pr.description, pr.theme_color, pr.theme,
             pr.discount_type, pr.discount_value,
             DATE_FORMAT(pr.ends_at, '%Y-%m-%dT%H:%i') AS ends_at,
-            (SELECT COUNT(*) FROM products p
-              WHERE p.promotion_id = pr.promotion_id AND p.status = 'published') AS product_count
+            (SELECT COUNT(*) FROM promotion_products pp
+              JOIN products p ON p.product_id = pp.product_id
+              WHERE pp.promotion_id = pr.promotion_id AND p.status = 'published') AS product_count
      FROM promotions pr
      WHERE pr.shop_id = ? AND ${PROMOTION_LIVE_SQL}
-     ORDER BY pr.ends_at ASC
+     ORDER BY pr.ends_at ASC, pr.promotion_id ASC
      LIMIT 1`, // one live promotion at a time (the dashboard refuses overlaps; this is the backstop)
     [shopId]
   );
@@ -70,14 +71,14 @@ export async function loadLivePromotions(shopId: number): Promise<LivePromotion[
   // Largest saving per promotion: simple products and every variant of variable ones
   const [pctRows] = await pool.query<MaxPercentRow[]>(
     `SELECT x.promotion_id, MAX(x.pct) AS max_pct FROM (
-       SELECT p.promotion_id,
-              (p.price - ${discountPriceSql('p.price', 'p.discount_price')}) * 100 / p.price AS pct
+       SELECT lp.promotion_id,
+              (1 - ${effectivePriceSql('p.price', 'p.discount_price')} / ${currentPriceSql('p.price', 'p.discount_price')}) * 100 AS pct
        FROM products p ${LIVE_PROMO_JOIN_SQL}
        WHERE p.shop_id = ? AND p.status = 'published' AND p.product_type = 'simple'
          AND lp.promotion_id IS NOT NULL AND p.price > 0
        UNION ALL
-       SELECT p.promotion_id,
-              (pv.price - ${discountPriceSql('pv.price', 'pv.discount_price')}) * 100 / pv.price AS pct
+       SELECT lp.promotion_id,
+              (1 - ${effectivePriceSql('pv.price', 'pv.discount_price')} / ${currentPriceSql('pv.price', 'pv.discount_price')}) * 100 AS pct
        FROM product_variants pv
        JOIN products p ON p.product_id = pv.product_id
        ${LIVE_PROMO_JOIN_SQL}
@@ -92,7 +93,7 @@ export async function loadLivePromotions(shopId: number): Promise<LivePromotion[
   // First products of each promotion for the card's carousel (newest first)
   const [cardRows] = await pool.query<CardProductRow[]>(
     `SELECT * FROM (
-       SELECT p.promotion_id, p.product_id, p.product_name, p.product_slug, p.product_type,
+       SELECT lp.promotion_id, p.product_id, p.product_name, p.product_slug, p.product_type,
               CASE WHEN p.product_type = 'variable'
                    THEN (SELECT MIN(pv.price) FROM product_variants pv WHERE pv.product_id = p.product_id)
                    ELSE p.price END AS regular_price,
@@ -108,7 +109,7 @@ export async function loadLivePromotions(shopId: number): Promise<LivePromotion[
                 WHERE pi.product_id = p.product_id ORDER BY pi.is_primary DESC, pi.created_at DESC LIMIT 1)
                 AS image_version,
               ROW_NUMBER() OVER (
-                PARTITION BY p.promotion_id
+                PARTITION BY lp.promotion_id
                 ORDER BY (CASE WHEN p.product_type = 'variable'
                                THEN EXISTS (SELECT 1 FROM product_variants pv
                                              WHERE pv.product_id = p.product_id AND pv.stock_quantity > 0)
