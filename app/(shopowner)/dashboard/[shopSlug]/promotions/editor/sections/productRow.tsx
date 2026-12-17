@@ -1,7 +1,7 @@
 'use client';
 
 // A product of the promotion: what it costs now and during the promotion, and its own discount.
-import { X } from "lucide-react";
+import { Trash2 } from "lucide-react";
 import ProductThumb, { formatRange } from "../../components/productThumb";
 import { ProductPick, promotionPrices, PromotionForm, ShopProduct } from "../form";
 import { ErrorText } from "../ui";
@@ -55,9 +55,10 @@ export default function ProductRow({ product: p, pick, form, error, onRemove, on
             Different discount
           </button>
         )}
-        <button type="button" onClick={onRemove} aria-label={`Remove ${p.product_name}`}
+        <button type="button" onClick={onRemove} aria-label={`Remove ${p.product_name} from this promotion`}
+          title="Remove from this promotion"
           className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-black hover:bg-rose-50 hover:text-rose-600">
-          <X size={18} />
+          <Trash2 size={17} />
         </button>
       </div>
 
