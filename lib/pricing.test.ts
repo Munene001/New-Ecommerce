@@ -47,6 +47,18 @@ describe('priceFor', () => {
     });
   });
 
+  it("goes on top of the product's own discount price", () => {
+    expect(priceFor(1000, 800, live('percent', 10)).unitPrice).toBe(720);
+    expect(priceFor('1000.00', '800.00', live('amount_off', '100.00')).unitPrice).toBe(700);
+  });
+
+  it('never raises a price: without a usable discount, the discount price stays', () => {
+    const none = { live_promotion_id: 7, live_discount_type: null, live_discount_value: null };
+    expect(priceFor(1000, 800, none)).toEqual({ unitPrice: 800, discountPrice: 800, promotionId: null });
+    // 900 off: fine for 1000, but not for the 800 it sells at
+    expect(priceFor(1000, 800, live('amount_off', 900)).unitPrice).toBe(800);
+  });
+
   it('applies the same discount to each variant price', () => {
     const promo = live('percent', 20);
     expect(priceFor(1000, null, promo).unitPrice).toBe(800);

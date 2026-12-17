@@ -143,7 +143,12 @@ function PromoProductCard({ product, shopSlug, palette }: {
           </div>
         )}
       </div>
-      <div className="px-2.5 pt-2 pb-1.5 text-[13px] font-medium line-clamp-1 group-hover:underline">{product.name}</div>
+      {/* Room for two lines even when the name is short, so the prices line up */}
+      <div className="px-2.5 pt-2 pb-1.5">
+        <p title={product.name} className="min-h-9 text-[13px] leading-[18px] font-medium line-clamp-2 break-words group-hover:underline">
+          {product.name}
+        </p>
+      </div>
       <div className="flex items-baseline gap-1.5 px-2.5 py-1.5"
         style={{ backgroundColor: palette.bg, color: palette.text }}>
         <span className="text-[13px] font-bold">{product.isVariable ? "from " : ""}{ksh(product.promoPrice)}</span>

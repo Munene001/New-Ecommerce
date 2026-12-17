@@ -12,10 +12,11 @@ interface PaymentConfig {
 interface CheckoutOptions {
   shopId: number;
   onSuccess?: () => void;
+  onPricesChanged?: () => void; // the sale was refused: reload the products
 }
 
-export function usePosCheckout({ shopId, onSuccess }: CheckoutOptions) {
-  const { items, subtotal, clearCart } = useCart();
+export function usePosCheckout({ shopId, onSuccess, onPricesChanged }: CheckoutOptions) {
+  const { items, subtotal, clearCart, verifyCart } = useCart();
   const { showToast } = useToast();
 
   const [isOpen, setIsOpen] = useState(false);
@@ -108,6 +109,7 @@ export function usePosCheckout({ shopId, onSuccess }: CheckoutOptions) {
         source: 'pos',
         payment_method: paymentMethod,
         customer_name: customerName || 'Walk-in Customer',
+        subtotal, // only compared: the sale is refused if a price changed since
         items: items.map((item) => ({
           product_id: item.product_id,
           variant_id: item.variant_id || null,
@@ -123,6 +125,14 @@ export function usePosCheckout({ shopId, onSuccess }: CheckoutOptions) {
       });
 
       const data = await res.json();
+
+      if (data.code === 'PRICE_CHANGED') {
+        // The cashier sees the new total and enters the cash again; the sale is never resent for them
+        await verifyCart(true);
+        setAmountTendered('');
+        onPricesChanged?.();
+        throw new Error('Prices have changed. Check the new total, then complete the sale again.');
+      }
 
       if (!res.ok || !data.success) {
         throw new Error(data.error || 'Failed to process POS transaction');

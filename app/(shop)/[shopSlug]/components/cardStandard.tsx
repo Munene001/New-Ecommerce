@@ -216,7 +216,8 @@ export default function ProductCardStandard({ product, shopSlug }: Props) {
             href={`/${shopSlug}/${product.product_slug}`}
             className="no-underline text-inherit"
           >
-            <h3 className="text-[15px] text-black line-clamp-2 font-medium font-[Poppins] hover:underline">
+            <h3 title={product.product_name}
+              className="min-h-11 text-[15px] leading-[22px] text-black line-clamp-2 break-words font-medium font-[Poppins] hover:underline">
               {product.product_name}
             </h3>
           </Link>

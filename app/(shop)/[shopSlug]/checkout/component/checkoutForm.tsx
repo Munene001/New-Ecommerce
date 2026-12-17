@@ -32,6 +32,8 @@ interface CheckoutFormProps {
   selectedDeliveryTier: DeliveryTier | null;
   onDeliveryChange: (tier: DeliveryTier) => void;
   loadingDelivery: boolean;
+  /** Why the zones were just reloaded, shown above them */
+  deliveryNotice?: string | null;
 }
 
 const convertToE164 = (phone: string): string | undefined => {
@@ -66,6 +68,7 @@ export default function CheckoutForm({
   selectedDeliveryTier,
   onDeliveryChange,
   loadingDelivery,
+  deliveryNotice = null,
 }: CheckoutFormProps) {
   const [phoneValue, setPhoneValue] = useState<string | undefined>(() =>
     convertToE164(formData.phone),
@@ -210,12 +213,17 @@ export default function CheckoutForm({
       <div className="border-t border-gray-200 my-6"></div>
 
       {/* Delivery Information - Form Style */}
-      <h2 className="text-xl font-semibold text-black mb-5 flex items-center gap-2">
+      <h2 id="checkout-delivery" className="scroll-mt-4 text-xl font-semibold text-black mb-5 flex items-center gap-2">
         <MapPin className="w-5 h-5" style={{ color: secondaryColor }} />
         Delivery Information
       </h2>
 
       <div className="space-y-4">
+        {deliveryNotice && (
+          <p role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+            {deliveryNotice}
+          </p>
+        )}
         {/* Delivery Zone - Clean dropdown style */}
         {/* Delivery Zone - Card style matching payment methods */}
        {deliveryEnabled && sortedDeliveryTiers.length > 0 && (

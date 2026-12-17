@@ -22,6 +22,7 @@ export interface CartItem {
   verified?: boolean;
   verification_error?: string;
   stock_quantity?: number;
+  promotion_name?: string | null; // the promotion behind its price, once verified
 }
 
 interface CartVerificationResponse {
@@ -32,6 +33,7 @@ interface CartVerificationResponse {
     stock_quantity: number;
     in_stock: boolean;
     is_published: boolean;
+    promotion_name: string | null;
   }>;
   variants: Array<{
     variant_id: number;
@@ -41,6 +43,7 @@ interface CartVerificationResponse {
     stock_quantity: number;
     in_stock: boolean;
     is_published: boolean;
+    promotion_name: string | null;
   }>;
 }
 
@@ -86,6 +89,7 @@ const normalizeCartItem = (item: any): CartItem => ({
   verified: item.verified !== undefined ? Boolean(item.verified) : false,
   verification_error: item.verification_error || undefined,
   stock_quantity: item.stock_quantity !== undefined ? Number(item.stock_quantity) : undefined,
+  promotion_name: item.promotion_name || null,
 });
 
 export const CartProvider = ({ children }: { children: React.ReactNode }) => {
@@ -94,6 +98,7 @@ export const CartProvider = ({ children }: { children: React.ReactNode }) => {
   // ✅ Safely get shop data from either context
   let shop: any = null;
   let trackEvent: any = null;
+  let isPos = false; // in the dashboard the cart is Point of Sale's, with its own promotion rule
   
   // Try customer shop context first
   try {
@@ -111,6 +116,7 @@ export const CartProvider = ({ children }: { children: React.ReactNode }) => {
         // Other shop properties might not be available
       };
       trackEvent = () => {}; // No trackEvent in dashboard
+      isPos = true;
     } catch {
       // Both contexts failed - use empty values
       shop = null;
@@ -155,6 +161,7 @@ export const CartProvider = ({ children }: { children: React.ReactNode }) => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           items: currentItems.map(i => ({ product_id: i.product_id, variant_id: i.variant_id || null })),
+          ...(isPos ? { source: 'pos' } : {}),
         }),
         cache: 'no-store',
       });
@@ -196,7 +203,8 @@ export const CartProvider = ({ children }: { children: React.ReactNode }) => {
           Math.abs(effectiveDbPrice - currentEffectivePrice) > 0.01 ||
           item.stock_quantity === undefined ||
           Number(item.stock_quantity) !== Number(dbItem.stock_quantity) ||
-          !item.verified
+          !item.verified ||
+          (item.promotion_name ?? null) !== (dbItem.promotion_name ?? null)
         ) {
           hasStateChanges = true;
         }
@@ -210,6 +218,7 @@ export const CartProvider = ({ children }: { children: React.ReactNode }) => {
           in_stock: true,
           is_published: true,
           verified: true,
+          promotion_name: dbItem.promotion_name ?? null,
         });
       }
 
@@ -227,7 +236,7 @@ export const CartProvider = ({ children }: { children: React.ReactNode }) => {
     } finally {
       setIsVerifying(false);
     }
-  }, [shopSlug, safeShowToast]);
+  }, [shopSlug, safeShowToast, isPos]);
 
   const scheduleVerification = useCallback(() => {
     if (verificationTimeoutRef.current) clearTimeout(verificationTimeoutRef.current);

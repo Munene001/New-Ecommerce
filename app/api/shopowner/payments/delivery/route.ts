@@ -1,16 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { verifyShopAccess } from '@/lib/role/helper';
 import pool from '@/lib/db';
+import { loadNormalZones, loadZonesInForce } from '@/lib/deliveryZones';
 import { ResultSetHeader, RowDataPacket } from 'mysql2';
-
-interface DeliveryTierRow extends RowDataPacket {
-  tier_id: number;
-  shop_id: number;
-  tier_name: string;
-  fee: number;
-  created_at: string;
-  updated_at: string;
-}
 
 interface ShopRow extends RowDataPacket {
   delivery_enabled: number;
@@ -45,24 +37,15 @@ export async function GET(req: NextRequest) {
       });
     }
 
-    // Fetch all delivery tiers for this shop (only if enabled)
-    const [tiers] = await pool.query<DeliveryTierRow[]>(
-      `SELECT tier_id, shop_id, tier_name, fee, created_at, updated_at
-       FROM delivery_tiers
-       WHERE shop_id = ?
-       ORDER BY fee ASC`,
-      [shopId]
-    );
-
-    // ✅ FIX: Convert fee to Number
-    const formattedTiers = tiers.map(tier => ({
-      ...tier,
-      fee: Number(tier.fee) || 0,
-    }));
+    // Checkout gets the zones in force now (a live promotion may have its own); the delivery
+    // settings page asks for the normal ones with ?zones=normal
+    const zones = searchParams.get('zones') === 'normal'
+      ? await loadNormalZones(shopId)
+      : await loadZonesInForce(shopId);
 
     return NextResponse.json({
       success: true,
-      data: formattedTiers
+      data: zones
     });
   } catch (error) {
     console.error('GET delivery tiers error:', error);

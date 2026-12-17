@@ -18,7 +18,7 @@ export function useTiers(shopId: number, showToast: (message: string, type: "suc
     
     setLoading(true);
     try {
-      const response = await fetch(`/api/shopowner/payments/delivery?shop_id=${shopId}`);
+      const response = await fetch(`/api/shopowner/payments/delivery?shop_id=${shopId}&zones=normal`);
       const data = await response.json();
       
       if (response.ok && data.success) {

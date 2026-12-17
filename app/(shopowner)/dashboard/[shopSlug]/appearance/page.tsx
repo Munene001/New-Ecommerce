@@ -43,9 +43,10 @@ export default function AppearancePage() {
       if (!shopId) return; // Don't fetch without ID
       
       try {
-        // Change to use shopId
-        const res = await fetch(`/api/shops/${shopId}`);
+        // This route finds the shop by its slug, not its id
+        const res = await fetch(`/api/shops/${shopSlug}`);
         const data = await res.json();
+        if (!res.ok) throw new Error(data.error);
         setHeaderMessage(data.headerMessage || "");
         setCartIcon(data.cartIcon || "cart");
         setSecondaryColor(data.secondaryColor || "#f54a00");
@@ -63,7 +64,7 @@ export default function AppearancePage() {
       }
     };
     fetchData();
-  }, [shopId, showToast]); // Changed dependency to shopId
+  }, [shopId, shopSlug, showToast]);
 
   const showWarning = (message: string, type: 'success' | 'error' = 'error') => {
     setTabWarning({ text: message, type });

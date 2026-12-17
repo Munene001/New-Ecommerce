@@ -7,6 +7,7 @@ import { useShop } from '@/app/(shopowner)/shopownerContext';
 import { useCart } from '@/context/shopCartContext';
 import { useToast } from '@/context/toastContext';
 import { ProductTile } from './components/productTile';
+import { PromoBar } from './components/promoInfo';
 import { POSProductCardSkeleton } from './components/posSkeleton';
 import { useState, useEffect } from 'react';
 import { usePosCheckout } from './hooks/usePosCheckout';
@@ -22,6 +23,7 @@ export default function PointOfSale() {
   const [isCartOpen, setIsCartOpen] = useState(false);
 
   const {
+    products,
     filteredProducts,
     loading,
     search,
@@ -50,6 +52,7 @@ export default function PointOfSale() {
       setIsCartOpen(false);
       refreshProducts();
     },
+    onPricesChanged: refreshProducts,
   });
 
   const handleCheckout = () => {
@@ -85,7 +88,8 @@ export default function PointOfSale() {
   }
 
   return (
-    <div className="h-screen flex flex-col bg-gray-50 text-black">
+    // 85px = the dashboard header above it (layout.tsx), so the bottom stays on screen
+    <div className="h-[calc(100dvh-85px)] flex flex-col bg-gray-50 text-black">
       {/* Header */}
       <header className="flex-shrink-0 bg-white border-b border-gray-200 px-4 py-2 flex items-center justify-between z-20">
         <div className="flex items-center gap-2">
@@ -177,6 +181,8 @@ export default function PointOfSale() {
               </div>
             )}
           </div>
+
+          <PromoBar products={products} shopSlug={shopSlug} />
         </div>
 
         {/* Desktop Cart */}
@@ -236,6 +242,9 @@ export default function PointOfSale() {
                           <p className="text-xs text-gray-700 line-through font-medium">
                             KES {formatPrice(item.price)}
                           </p>
+                        )}
+                        {item.promotion_name && (
+                          <span title={item.promotion_name} className="rounded bg-three px-1.5 py-0.5 text-[10px] font-bold text-white">Promo</span>
                         )}
                       </div>
                     </div>
@@ -378,6 +387,9 @@ export default function PointOfSale() {
                             <p className="text-xs text-gray-700 line-through font-medium">
                               KES {formatPrice(item.price)}
                             </p>
+                          )}
+                          {item.promotion_name && (
+                            <span title={item.promotion_name} className="rounded bg-three px-1.5 py-0.5 text-[10px] font-bold text-white">Promo</span>
                           )}
                         </div>
                       </div>

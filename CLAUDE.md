@@ -117,7 +117,7 @@ tenants through `tenant.affiliate_id`.
 `products`, `product_variants`, `product_images`, `categories`, `product_categories`,
 `global_shop_products`, `orders`, `order_items`, `delivery_tiers`, `shop_payment_settings`
 (`cod_enabled`, `active_payment_type`), `shop_stk_push`, `shop_kopokopo`, `shop_direct_mpesa`,
-`stk_push_transactions`, `promotions`, `reviews`, `wishlist`, `affiliate`, `shop_leads`,
+`stk_push_transactions`, `promotions`, `promotion_products`, `reviews`, `wishlist`, `affiliate`, `shop_leads`,
 `shopowner_leads`, `inventory_counts`.
 
 ## Feature log
@@ -205,26 +205,40 @@ tenants through `tenant.affiliate_id`.
 
 ### Promotions
 
-- Rules: a product has its own discount price **or** is in one promotion (`products.promotion_id`),
-  never both; linking clears `discount_price` on the product and its variants. Whole product in or
-  out. A promotion has an optional discount (percent or amount off; none = theme only); a linked
-  product may have its own (`products.promo_discount_type/value`), the same for all variants.
-  Dates are Nairobi time, `ends_at` required. Only published products can be added.
-- **Pricing in one place, `lib/pricing.ts`** (TypeScript `priceFor` and the SQL `LIVE_PROMO_JOIN_SQL`,
-  `discountPriceSql`, `effectivePriceSql`): live promotion → its price, else `discount_price`, else
-  the price. Used by the order route (which also writes `order_items.promotion_id`), cart, storefront
-  products, shop data and POS (`pricing=selling`). An order keeps the price from its creation.
-- Dashboard `promotions` and `promotions/[promotionId]`; API `api/shopowner/promotions` (delete only
-  when off or ended and without sales) and `.../[promotionId]/products` (link, own discount, unlink). The
-  form: theme first (`THEME_CHOICES` in `lib/promotions.ts`: Christmas preset, or Custom = one
-  colour), name, dates, discount, optional top-bar message; the slug is made by the server.
+- Rules: a product can be in **many promotions** (`promotion_products`, with its own optional discount
+  in each), but a shop has only **one promotion on at a time** (overlapping dates are refused, with the
+  shop row locked while saving). A promotion has an optional discount (percent or amount off; none =
+  theme, message or delivery only). The discount goes **on top of** the product's own `discount_price`,
+  which is never changed and applies again when the promotion ends. Whole product in or out. Dates are
+  Nairobi time, `ends_at` required. Only published products can be added.
+- **Pricing in one place, `lib/pricing.ts`** (TypeScript `priceFor`, and the SQL `LIVE_PROMO_JOIN_SQL`,
+  `discountPriceSql`, `effectivePriceSql`; keep the two in step). Used by the order route (which also
+  writes `order_items.promotion_id`), cart, storefront, shop data and POS. An order keeps the price
+  from its creation.
+- **POS**: `promotions.apply_in_pos` = 0 keeps normal prices in store. POS queries use
+  `POS_PROMO_JOIN_SQL`, and the dashboard's cart sends `source: 'pos'` to the cart route. POS shows a
+  tag on products and a line at the bottom linking to the switch (`pos/components/promoInfo.tsx`).
+- **Delivery zones** (`lib/deliveryZones.ts`): `delivery_tiers.promotion_id` NULL = a normal zone; a live
+  promotion with its own zones replaces the normal ones. Always read zones through this file.
+- **Refused orders (409)**: the order route compares what the customer saw (`delivery_fee`, `subtotal`;
+  never charged) and answers `DELIVERY_CHANGED` or `PRICE_CHANGED`. Checkout and POS refresh and ask
+  them to confirm; they never resend by themselves.
+- Dashboard: `promotions` (list), `promotions/new` and `promotions/[promotionId]`, both one full page
+  (`promotions/editor/`: `form.ts` has the values and checks, one component per section). API
+  `api/shopowner/promotions` saves the promotion, its products and its zones in one transaction, as
+  full lists (a key left out = no change; `lib/promotionProducts.ts`); `promotions/products` lists the
+  products for the form. Delete only when off or ended and without sales.
+- Look: the shop's colour by default, a different colour, or a preset (`THEME_PRESETS` in
+  `lib/promotions.ts`: Christmas). The slug is made by the server.
 - Storefront: `loadLivePromotions` (`lib/promotionsServer.ts`) adds `livePromotions` to the shop
   data; `applyLiveTheme` (layout, product page and the 5-minute refresh in `ShopContext`) sets the
   theme and the top-bar message. `promotionStrip.tsx`: strip with a looping carousel, live
   countdown, stock labels (`lib/stock.ts`), ✕ hides it for the day. A promotion is a filter
   (`?promotion=<slug>`, "Offers" in the filter panel), not a page. Christmas adds snow, bells and
-  a Santa hat. Only one promotion can be on at a time (overlapping dates are refused).
-- Schema: `sql/2026-12-09_promotions_discounts.sql` (dev), `sql/2026-12-09_promotions_production.sql`.
+  a Santa hat.
+- Schema: `sql/2026-12-09_promotions_*.sql`, then `sql/2026-12-17_promotion_delivery_zones.sql`,
+  `_pos_switch.sql` and `_products.sql` (run on dev; production needs all three **before** this code
+  reaches `main`). `products.promotion_id` and `promo_discount_*` are no longer used, to be dropped later.
 
 ### Sales, reports and analytics
 

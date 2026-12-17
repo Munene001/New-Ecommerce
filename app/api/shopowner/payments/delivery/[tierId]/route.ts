@@ -10,10 +10,10 @@ interface TierRow extends RowDataPacket {
   fee: number;
 }
 
-// Helper to get shop_id from tier
+// Helper to get shop_id from a normal tier (a promotion's zones are not edited through this route)
 async function getShopIdFromTier(tierId: number): Promise<number | null> {
   const [rows] = await pool.query<TierRow[]>(
-    'SELECT shop_id FROM delivery_tiers WHERE tier_id = ?',
+    'SELECT shop_id FROM delivery_tiers WHERE tier_id = ? AND promotion_id IS NULL',
     [tierId]
   );
   return rows.length > 0 ? rows[0].shop_id : null;

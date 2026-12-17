@@ -3,8 +3,10 @@ import { verifyShopAccess } from '@/lib/role/helper';
 import pool from '@/lib/db';
 import { RowDataPacket, ResultSetHeader } from 'mysql2';
 import {
-  effectivePriceSql, discountPriceSql, LIVE_PROMO_JOIN_SQL, LIVE_PROMO_COLUMNS_SQL, NAIROBI_NOW_SQL,
+  effectivePriceSql, discountPriceSql, LIVE_PROMO_JOIN_SQL, POS_PROMO_JOIN_SQL, LIVE_PROMO_COLUMNS_SQL,
+  promotionLiveSql,
 } from '@/lib/pricing';
+import { SHOWN_PROMOTION_ID_SQL } from '@/lib/promotionProducts';
 
 interface ShopRow extends RowDataPacket {
   shop_type: string;
@@ -46,6 +48,8 @@ interface ProductRow extends RowDataPacket {
   promotion_status: 'active' | 'inactive' | null;
   promotion_starts_at: string | null;
   promotion_ends_at: string | null;
+  promotion_is_live: number | null;
+  promotion_has_discount: number | null;
   live_promotion_id: number | null;
   product_id: number;
   shop_id: number;
@@ -120,7 +124,7 @@ export async function GET(req: NextRequest) {
     const sortBy = searchParams.get('sortBy') || 'newest';
     const inStock = searchParams.get('inStock');
     const status = searchParams.get('status');
-    // POS asks for selling prices (live promotion applied). The product list and editor get the
+    // POS asks for selling prices (live promotion applied, unless it is switched off for POS). The product list and editor get the
     // stored discount_price, so a promotion price is never saved back as the product's own.
     const selling = searchParams.get('pricing') === 'selling';
     const DP_P = selling ? discountPriceSql('p.price', 'p.discount_price') : 'p.discount_price';
@@ -280,11 +284,13 @@ export async function GET(req: NextRequest) {
         p.attributes,
         p.created_at,
         p.updated_at,
-        p.promotion_id,
+        anyp.promotion_id,
         anyp.name AS promotion_name,
         anyp.status AS promotion_status,
         anyp.starts_at AS promotion_starts_at,
         anyp.ends_at AS promotion_ends_at,
+        (${promotionLiveSql('anyp')}) AS promotion_is_live,
+        COALESCE(lpp.discount_type, anyp.discount_type) IS NOT NULL AS promotion_has_discount,
         ${LIVE_PROMO_COLUMNS_SQL},
         (
           SELECT JSON_ARRAYAGG(
@@ -330,9 +336,9 @@ export async function GET(req: NextRequest) {
           WHERE pv.product_id = p.product_id
         ) as total_variant_stock
       FROM products p
-      ${LIVE_PROMO_JOIN_SQL}
+      ${selling ? POS_PROMO_JOIN_SQL : LIVE_PROMO_JOIN_SQL}
       LEFT JOIN promotions anyp
-        ON anyp.promotion_id = p.promotion_id AND anyp.ends_at > ${NAIROBI_NOW_SQL}
+        ON anyp.promotion_id = ${SHOWN_PROMOTION_ID_SQL}
       ${whereClause}
       ${orderByClause}
       LIMIT ? OFFSET ?
@@ -393,7 +399,7 @@ export async function GET(req: NextRequest) {
           ? (p.total_variant_stock || 0) > 0 
           : p.stock_quantity > 0,
         can_publish: p.status === 'draft',
-        // The promotion the product is in (scheduled, live or switched off; not ended)
+        // The promotion the product is in: the live one, else the next, else one that is off
         promotion: p.promotion_id && p.promotion_name
           ? {
               id: p.promotion_id,
@@ -401,7 +407,10 @@ export async function GET(req: NextRequest) {
               status: p.promotion_status,
               starts_at: p.promotion_starts_at,
               ends_at: p.promotion_ends_at,
-              live: !!p.live_promotion_id,
+              live: !!p.promotion_is_live,
+              // Point of Sale: whether the prices above include it (false = online only)
+              in_prices: !!p.live_promotion_id,
+              has_discount: !!p.promotion_has_discount,
             }
           : null,
       };
