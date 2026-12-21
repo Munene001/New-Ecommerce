@@ -258,6 +258,22 @@ export async function PUT(
     const body = await req.json();
     const { action, value } = body;
 
+    // From the incomplete payments page: the customer may have paid since it loaded, so cancel only
+    // while still unpaid (checked in the same UPDATE). Nothing was deducted, so no stock to restore.
+    if (action === 'cancel' && body.unpaidOnly === true) {
+      const [result] = await pool.query<ResultSetHeader>(
+        `UPDATE orders SET order_status = 'cancelled' WHERE order_id = ? AND shop_id = ? AND payment_status = 'pending'`,
+        [orderId, shopId]
+      );
+      if (result.affectedRows === 0) {
+        return NextResponse.json(
+          { error: 'This customer has just paid. Find the order in Orders.' },
+          { status: 409 }
+        );
+      }
+      return NextResponse.json({ success: true, message: 'Order cancelled successfully' });
+    }
+
     if (action === 'cancel') {
       const [currentOrder] = await pool.query<OrderRow[]>(
         'SELECT payment_status, stock_deducted FROM orders WHERE order_id = ?',

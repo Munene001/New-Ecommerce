@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { verifyShopAccess } from '@/lib/role/helper';
 import pool from '@/lib/db';
+import { followUpSql, notIncompletePaymentSql, shopSendsPaymentPrompt } from '@/lib/payments/incompletePayments';
 import { RowDataPacket } from 'mysql2';
 
 interface OrderRow extends RowDataPacket {
@@ -62,6 +63,9 @@ function isValidDateString(dateStr: string | null): boolean {
 //   - omitted        -> returns ALL sources (online + pos)
 //   - source=online  -> online only
 //   - source=pos     -> pos only
+//
+// Unfinished STK push and KopoKopo payments are left out of the list, stats and unviewed count;
+// `incompletePayments` has their number, and /api/shopowner/orders/incomplete lists them.
 export async function GET(req: NextRequest) {
   try {
     const { searchParams } = new URL(req.url);
@@ -110,6 +114,11 @@ export async function GET(req: NextRequest) {
     // Build base WHERE clause (source applied only when explicitly provided)
     let whereClause = 'WHERE shop_id = ?';
     const queryParams: (string | number)[] = [shopId];
+
+    const sendsPrompt = await shopSendsPaymentPrompt(shopId);
+    if (sendsPrompt) {
+      whereClause += ` AND ${notIncompletePaymentSql('orders')}`;
+    }
 
     if (source) {
       whereClause += ' AND source = ?';
@@ -166,6 +175,10 @@ export async function GET(req: NextRequest) {
     let unviewedWhereClause = 'WHERE shop_id = ? AND viewed_by_seller = 0';
     const unviewedParams: (string | number)[] = [shopId];
 
+    if (sendsPrompt) {
+      unviewedWhereClause += ` AND ${notIncompletePaymentSql('orders')}`;
+    }
+
     if (source) {
       unviewedWhereClause += ' AND source = ?';
       unviewedParams.push(source);
@@ -185,6 +198,16 @@ export async function GET(req: NextRequest) {
       unviewedParams
     );
     const unviewedCount = Number(unviewedResult[0]?.total) || 0;
+
+    // Payments to follow up, for the button on the orders page (hidden when not enabled)
+    let incompleteCount = 0;
+    if (sendsPrompt) {
+      const [incompleteResult] = await pool.query<CountResult[]>(
+        `SELECT COUNT(*) as total FROM orders WHERE shop_id = ? AND ${followUpSql('orders')}`,
+        [shopId]
+      );
+      incompleteCount = Number(incompleteResult[0]?.total) || 0;
+    }
 
     // 3. Get Paginated Orders
     const [orders] = await pool.query<OrderRow[]>(
@@ -227,6 +250,7 @@ export async function GET(req: NextRequest) {
         pendingPayment: Number(stats?.pendingPayment) || 0,
       },
       unviewedCount,
+      incompletePayments: { enabled: sendsPrompt, count: incompleteCount },
       pagination: {
         currentPage: page,
         totalPages,

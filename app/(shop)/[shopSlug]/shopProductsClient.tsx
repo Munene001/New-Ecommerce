@@ -51,8 +51,10 @@ export default function ShopProductsClient() {
 
   const [isFilterOpen, setIsFilterOpen] = useState(false);
   const [showMobileSearch, setShowMobileSearch] = useState(false);
-  const prevFiltersRef = useRef(activeFilters);
+  const filtersKey = JSON.stringify(activeFilters);
+  const prevFiltersRef = useRef(filtersKey);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const countBarRef = useRef<HTMLDivElement>(null);
   
   // Handle focus search - use a callback ref pattern instead of effect
   const handleSearchBarMount = useCallback((element: HTMLInputElement | null) => {
@@ -87,12 +89,13 @@ export default function ShopProductsClient() {
     promotionFromUrl.current = null;
   }, [setPromotion]);
 
-  // Scroll to top of page when filters change
+  // Scroll to the count bar (below the promotion slider) when the search or filters change.
+  // Compared by value: the filters object is also re-created, unchanged, when the page opens.
   useEffect(() => {
-    if (prevFiltersRef.current === activeFilters) return;
-    prevFiltersRef.current = activeFilters;
-    window.scrollTo({ top: 0, behavior: "smooth" });
-  }, [activeFilters]);
+    if (prevFiltersRef.current === filtersKey) return;
+    prevFiltersRef.current = filtersKey;
+    countBarRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [filtersKey]);
 
   // Handlers for the mobile search bar
   const handleSearchChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -119,7 +122,9 @@ export default function ShopProductsClient() {
           .map((p) => (
             <PromotionStrip key={p.id} promotion={p} shopSlug={shop.shopSlug} onSelect={setPromotion} />
           ))}
-      <PageBar breadcrumb="Shop" itemCount={totalCount} />
+      <div ref={countBarRef}>
+        <PageBar breadcrumb="Shop" itemCount={totalCount} />
+      </div>
 
       {/* Mobile filter bar */}
       <div
