@@ -15,6 +15,7 @@ export async function GET(request: Request) {
         u.email,
         u.full_name,
         a.conversion_count,
+        a.can_access_outreach,
         a.created_at
       FROM affiliate a
       JOIN users u ON a.user_id = u.user_id

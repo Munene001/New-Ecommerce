@@ -118,7 +118,7 @@ tenants through `tenant.affiliate_id`.
 `global_shop_products`, `orders`, `order_items`, `delivery_tiers`, `shop_payment_settings`
 (`cod_enabled`, `active_payment_type`), `shop_stk_push`, `shop_kopokopo`, `shop_direct_mpesa`,
 `stk_push_transactions`, `promotions`, `promotion_products`, `reviews`, `wishlist`, `affiliate`, `shop_leads`,
-`shopowner_leads`, `inventory_counts`.
+`shopowner_leads`, `inventory_counts`, `outreach_leads`, `outreach_lead_notes`.
 
 ## Feature log
 
@@ -264,6 +264,20 @@ tenants through `tenant.affiliate_id`.
 
 - `api/tracking/shoplead` (storefront visits, cookie `shop_session_id`) and `api/tracking/leads`
   (platform visitors, cookie `shopowner_session_id`); hooks `useTracking`, `useShopOwnerTracking`.
+
+### Outreach leads
+
+- One shared list of businesses we are contacting, seen and edited by super_admin (`/view/outreach`) and by
+  affiliates with `affiliate.can_access_outreach = 1` (`/affiliate/outreach`; the switch is on
+  `/view/affiliates`). Separate from **Prospects**, which are `/shelf` sign-ups.
+- An isolated module meant to port: `lib/outreach/` (input checks, access, queries, list logic),
+  `app/components/outreach/` (the one page both use) and `api/outreach/*`. Every route calls
+  `verifyOutreachAccess`; the switch itself is `api/admin/affiliates/[affiliateId]/outreach`.
+- `outreach_leads.contact` is one box, a phone or a link, cleaned by `parseContact` and unique, so the same
+  business can't be added twice (409 `LEAD_EXISTS` with the existing lead). Notes are a dated history in
+  `outreach_lead_notes`, deleted with the lead. Follow-up dates are Nairobi dates.
+- Schema: `sql/2026-12-21_outreach_leads.sql` (run on dev; production needs it **before** this code reaches
+  `main`).
 
 ### NexG catalogue sync (planned)
 

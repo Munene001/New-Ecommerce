@@ -11,7 +11,18 @@ interface AffiliateContextType {
   affiliateId: number | null;
   refCode: string | null;
   conversionCount: number;
+  canAccessOutreach: boolean;
   affiliateLogout: () => void;
+}
+
+// Whether the outreach tab is switched on. If the check fails, the rest of the dashboard still works.
+async function fetchOutreachAccess(): Promise<boolean> {
+  try {
+    const res = await fetch('/api/outreach/access');
+    return res.ok && (await res.json()).allowed === true;
+  } catch {
+    return false;
+  }
 }
 
 const AffiliateContext = createContext<AffiliateContextType | null>(null);
@@ -23,6 +34,7 @@ export function AffiliateProvider({ children }: { children: React.ReactNode }) {
   const [affiliateId, setAffiliateId] = useState<number | null>(null);
   const [refCode, setRefCode] = useState<string | null>(null);
   const [conversionCount, setConversionCount] = useState(0);
+  const [canAccessOutreach, setCanAccessOutreach] = useState(false);
   const [fetching, setFetching] = useState(true);
 
   const affiliateLogout = () => {
@@ -48,12 +60,13 @@ export function AffiliateProvider({ children }: { children: React.ReactNode }) {
     // Fetch affiliate-specific data from API
     const fetchAffiliateData = async () => {
       try {
-        const res = await fetch('/api/affiliate/me');
+        const [res, outreachAllowed] = await Promise.all([fetch('/api/affiliate/me'), fetchOutreachAccess()]);
         const data = await res.json();
         if (data.success) {
           setAffiliateId(data.affiliate_id);
           setRefCode(data.ref_code);
           setConversionCount(data.conversion_count);
+          setCanAccessOutreach(outreachAllowed);
           setIsAffiliate(true);
         } else {
           // User has role 'affiliate' but no affiliate record – redirect
@@ -81,7 +94,7 @@ export function AffiliateProvider({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <AffiliateContext.Provider value={{ isAffiliate, affiliateId, refCode, conversionCount, affiliateLogout }}>
+    <AffiliateContext.Provider value={{ isAffiliate, affiliateId, refCode, conversionCount, canAccessOutreach, affiliateLogout }}>
       {children}
     </AffiliateContext.Provider>
   );
