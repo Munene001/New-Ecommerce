@@ -13,6 +13,9 @@ import { getOnlinePaymentOptions } from '@/lib/payments/onlinePaymentOptions';
 // How long after the last attempt an order is listed, so nobody is called while still paying.
 export const INCOMPLETE_AFTER_MINUTES = 5;
 
+// Older ones are not listed: too late to call the customer. They stay out of the normal list too.
+export const FOLLOW_UP_DAYS = 30;
+
 export async function shopSendsPaymentPrompt(shopId: number): Promise<boolean> {
   const { mpesaType } = await getOnlinePaymentOptions(shopId);
   return mpesaType === 'stk_push' || mpesaType === 'kopokopo';
@@ -43,14 +46,15 @@ export function phoneKeySql(column: string): string {
   return `RIGHT(REPLACE(REPLACE(${column}, ' ', ''), '-', ''), 9)`;
 }
 
-// The incomplete payments worth following up: no attempt in the last few minutes, and the same
-// customer has no later order with the same products. A later online order replaces this one
+// The incomplete payments worth following up: from the last 30 days, no attempt in the last few
+// minutes, and the same customer has no later order with the same products. A later online order replaces this one
 // whatever became of it (paid, cash on delivery, a newer failed try, or cancelled); a POS sale
 // only when it was paid.
 export function followUpSql(alias: string): string {
   const phone = phoneKeySql(`${alias}.customer_phone`);
   return `(
     ${incompletePaymentSql(alias)}
+    AND ${alias}.created_at >= NOW() - INTERVAL ${FOLLOW_UP_DAYS} DAY
     AND ${alias}.created_at <= NOW() - INTERVAL ${INCOMPLETE_AFTER_MINUTES} MINUTE
     AND NOT EXISTS (
       SELECT 1 FROM stk_push_transactions recent_t

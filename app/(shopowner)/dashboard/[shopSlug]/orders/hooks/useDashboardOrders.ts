@@ -51,6 +51,12 @@ interface DashboardStats {
   pendingPayment: number;
 }
 
+// STK push and KopoKopo payments the customer didn't finish; off for other shops
+interface IncompletePayments {
+  enabled: boolean;
+  count: number;
+}
+
 interface UseDashboardOrdersReturn {
   orders: Order[];
   stats: DashboardStats;
@@ -60,6 +66,7 @@ interface UseDashboardOrdersReturn {
   totalCount: number;
   hasMore: boolean;
   unviewedCount: number;
+  incompletePayments: IncompletePayments;
   filterByStatus: (status: string) => Promise<void>;
   filterByDateRange: (from: string, to: string) => Promise<void>;
   searchOrders: (term: string) => Promise<void>;
@@ -96,6 +103,7 @@ export function useDashboardOrders(shopId: string): UseDashboardOrdersReturn {
   const [totalPages, setTotalPages] = useState<number>(1);
   const [totalCount, setTotalCount] = useState<number>(0);
   const [unviewedCount, setUnviewedCount] = useState<number>(0);
+  const [incompletePayments, setIncompletePayments] = useState<IncompletePayments>({ enabled: false, count: 0 });
   
   const [currentStatus, setCurrentStatus] = useState<string>('');
   const [currentDateFrom, setCurrentDateFrom] = useState<string>('');
@@ -137,6 +145,7 @@ export function useDashboardOrders(shopId: string): UseDashboardOrdersReturn {
       setOrders(prev => (append ? [...prev, ...data.orders] : data.orders));
       setStats(data.stats);
       setUnviewedCount(data.unviewedCount);
+      setIncompletePayments(data.incompletePayments);
       setCurrentPage(data.pagination.currentPage);
       setTotalPages(data.pagination.totalPages);
       setTotalCount(data.pagination.totalCount);
@@ -376,6 +385,7 @@ export function useDashboardOrders(shopId: string): UseDashboardOrdersReturn {
     totalCount,
     hasMore,
     unviewedCount,
+    incompletePayments,
     filterByStatus,
     filterByDateRange,
     searchOrders,
