@@ -8,7 +8,7 @@ import DashHeader from "@/app/components/layout/dashHeader";
 import * as React from 'react';
 import { useState, useEffect, useRef } from 'react';
 import { usePathname, useRouter } from "next/navigation";
-import { LayoutDashboard, Store, Users, Link2, Settings, LogOut } from "lucide-react";
+import { LayoutDashboard, Store, Users, Link2, Settings, LogOut, Megaphone } from "lucide-react";
 
 
 const affiliateNavItems = [
@@ -26,8 +26,15 @@ const affiliateNavItems = [
  
 ];
 
+// Shown only when super_admin has switched it on for this affiliate
+const outreachNavItem = {
+  href: "/affiliate/outreach",
+  title: "Outreach",
+  icon: Megaphone
+};
+
 function AffiliateContent({ children }: { children: React.ReactNode }) {
-  const { affiliateLogout } = useAffiliate();
+  const { affiliateLogout, canAccessOutreach } = useAffiliate();
   const router = useRouter();
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isMobile, setIsMobile] = useState(false);
@@ -37,6 +44,7 @@ function AffiliateContent({ children }: { children: React.ReactNode }) {
   const getPageTitle = (path: string) => {
     if (path.includes('/tenants')) return 'My Tenants';
     if (path.includes('/shops')) return 'My Shops';
+    if (path.includes('/outreach')) return 'Outreach';
     if (path.includes('/referral')) return 'Referral Link';
     if (path.includes('/settings')) return 'Settings';
     return 'Affiliate Dashboard';
@@ -107,7 +115,7 @@ function AffiliateContent({ children }: { children: React.ReactNode }) {
         >
           <BaseLeftMenu 
             onMenuClicked={handleMenuClick}  
-            navItems={affiliateNavItems}
+            navItems={canAccessOutreach ? [...affiliateNavItems, outreachNavItem] : affiliateNavItems}
             unviewedCount={0}
           />
         </aside>

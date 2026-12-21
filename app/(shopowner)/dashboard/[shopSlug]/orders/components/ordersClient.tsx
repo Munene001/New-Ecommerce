@@ -1,13 +1,14 @@
 'use client';
 
 import { useState, useRef, useEffect } from "react";
+import { useRouter } from "next/navigation";
 import { useDashboardOrders } from "../hooks/useDashboardOrders";
 import StatsCards from "./statsCard";
 import OrdersTable from "./ordersTable";
 import { Icon } from "@iconify/react";
 import SimpleToast from "@/app/components/ui/simpleToast";
 import Button from "@/app/components/ui/button";
-import { X, Calendar } from "lucide-react";
+import { X, Calendar, Hourglass } from "lucide-react";
 
 interface OrdersClientProps {
   shopId: number;
@@ -18,6 +19,7 @@ export default function OrdersClient({
   shopId,
   shopSlug,
 }: OrdersClientProps) {
+  const router = useRouter();
   const [searchInput, setSearchInput] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [dateFrom, setDateFrom] = useState("");
@@ -30,6 +32,7 @@ export default function OrdersClient({
   const {
     orders,
     stats,
+    incompletePayments,
     loading,
     hasMore,
     loadMoreOrders,
@@ -198,6 +201,17 @@ export default function OrdersClient({
           >
             <X size={18} />
             <span>Reset</span>
+          </Button>
+        )}
+
+        {/* Only for shops on STK push or KopoKopo, and only when there is someone to follow up */}
+        {incompletePayments.enabled && incompletePayments.count > 0 && (
+          <Button
+            onClick={() => router.push(`/dashboard/${shopSlug}/orders/incomplete`)}
+            className="flex items-center gap-2 px-4"
+          >
+            <Hourglass size={18} />
+            <span>Incomplete payments ({incompletePayments.count})</span>
           </Button>
         )}
       </div>

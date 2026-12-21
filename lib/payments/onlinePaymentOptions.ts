@@ -22,6 +22,8 @@ const DETAILS_TABLE = {
 export interface OnlinePaymentOptions {
   codEnabled: boolean;
   mpesaEnabled: boolean;
+  // The active M-Pesa type, null when M-Pesa is off
+  mpesaType: SettingsRow['active_payment_type'];
 }
 
 export async function getOnlinePaymentOptions(shopId: number): Promise<OnlinePaymentOptions> {
@@ -33,7 +35,7 @@ export async function getOnlinePaymentOptions(shopId: number): Promise<OnlinePay
   );
 
   if (settings.length === 0) {
-    return { codEnabled: true, mpesaEnabled: false };
+    return { codEnabled: true, mpesaEnabled: false, mpesaType: null };
   }
 
   const setting = settings[0];
@@ -49,5 +51,9 @@ export async function getOnlinePaymentOptions(shopId: number): Promise<OnlinePay
     mpesaEnabled = rows.length > 0;
   }
 
-  return { codEnabled: setting.cod_enabled === 1, mpesaEnabled };
+  return {
+    codEnabled: setting.cod_enabled === 1,
+    mpesaEnabled,
+    mpesaType: mpesaEnabled ? setting.active_payment_type : null,
+  };
 }

@@ -4,6 +4,8 @@ import { useState, useEffect } from 'react';
 import { Trash2, Users, Eye } from 'lucide-react'; // Added Eye
 import DashCard from '@/app/components/ui/dashCard';
 import Link from 'next/link';
+import Switch from '@/app/components/ui/switch';
+import { useToast } from '@/context/toastContext';
 
 interface Affiliate {
   id: number;
@@ -11,6 +13,7 @@ interface Affiliate {
   email: string;
   full_name: string;
   conversion_count: number;
+  can_access_outreach: number;
   created_at: string;
 }
 
@@ -19,6 +22,8 @@ export default function AffiliatesPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [deletingId, setDeletingId] = useState<number | null>(null);
+  const [switchingId, setSwitchingId] = useState<number | null>(null);
+  const { showToast } = useToast();
 
   const fetchAffiliates = async () => {
     setLoading(true);
@@ -52,6 +57,26 @@ export default function AffiliatesPage() {
     }
   };
 
+  const setOutreach = (id: number, enabled: boolean) =>
+    setAffiliates(prev => prev.map(a => (a.id === id ? { ...a, can_access_outreach: enabled ? 1 : 0 } : a)));
+
+  const handleOutreach = async (aff: Affiliate, enabled: boolean) => {
+    setSwitchingId(aff.id);
+    setOutreach(aff.id, enabled);
+    const res = await fetch(`/api/admin/affiliates/${aff.id}/outreach`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ enabled }),
+    }).catch(() => null);
+    setSwitchingId(null);
+    if (res?.ok) {
+      showToast(`Outreach leads ${enabled ? 'on' : 'off'} for ${aff.full_name}`);
+    } else {
+      setOutreach(aff.id, !enabled);
+      showToast('Failed to change access', 'error');
+    }
+  };
+
   const totalAffiliates = affiliates.length;
   const totalConversions = affiliates.reduce((sum, a) => sum + (a.conversion_count || 0), 0);
 
@@ -74,25 +99,33 @@ export default function AffiliatesPage() {
                 <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Name</th>
                 <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Email</th>
                 <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Conversions</th>
+                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Outreach leads</th>
                 <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Joined</th>
                 <th className="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-200">
               {loading && (
-                <tr><td colSpan={5} className="px-6 py-4 text-center">Loading...</td></tr>
+                <tr><td colSpan={6} className="px-6 py-4 text-center">Loading...</td></tr>
               )}
               {error && (
-                <tr><td colSpan={5} className="px-6 py-4 text-center text-red-500">Error: {error}</td></tr>
+                <tr><td colSpan={6} className="px-6 py-4 text-center text-red-500">Error: {error}</td></tr>
               )}
               {!loading && !error && affiliates.length === 0 && (
-                <tr><td colSpan={5} className="px-6 py-4 text-center">No affiliates found.</td></tr>
+                <tr><td colSpan={6} className="px-6 py-4 text-center">No affiliates found.</td></tr>
               )}
               {affiliates.map(aff => (
                 <tr key={aff.id}>
                   <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">{aff.full_name}</td>
                   <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-600">{aff.email}</td>
                   <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-600">{aff.conversion_count}</td>
+                  <td className="px-6 py-4 whitespace-nowrap">
+                    <Switch
+                      checked={Number(aff.can_access_outreach) === 1}
+                      disabled={switchingId === aff.id}
+                      onCheckedChange={(enabled) => handleOutreach(aff, enabled)}
+                    />
+                  </td>
                   <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-600">
                     {new Date(aff.created_at).toLocaleDateString()}
                   </td>
